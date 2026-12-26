@@ -8,13 +8,14 @@ links, page labels, safe margins and suspected widows and orphans.
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 from typing import Any
 
 import lxml.html
 
-from . import pagemap
+from . import pagemap, postprocess
 from .vocabulary import issue
 
 MM_TO_PT = 72 / 25.4
@@ -209,6 +210,97 @@ def _block_issues(doc: Any, page_text: list[str], html_path: Path) -> list[dict[
     return issues
 
 
+def _is_watermark_block(block: dict[str, Any], page_rect: Any, text: str, detail: dict[str, Any]) -> bool:
+    """Recognize only the centred, rotated stamp written by ``postprocess.finalize``."""
+    if not text or block.get("type") != 0:
+        return False
+    lines = block.get("lines") or []
+    if len(lines) != 1:
+        return False
+    line = lines[0]
+    actual_text = "".join(str(span.get("text") or "") for span in line.get("spans") or [])
+    if postprocess.normalize_watermark_text(actual_text) != postprocess.normalize_watermark_text(text):
+        return False
+    direction = line.get("dir")
+    if not isinstance(direction, (list, tuple)) or len(direction) != 2:
+        return False
+    dx, dy = float(direction[0]), float(direction[1])
+    if math.hypot(dx, dy) < 0.5:
+        return False
+    expected_direction = detail.get("direction")
+    if isinstance(expected_direction, (list, tuple)) and len(expected_direction) == 2:
+        ex, ey = float(expected_direction[0]), float(expected_direction[1])
+        if math.hypot(ex, ey) < 0.5 or dx * ex + dy * ey < 0.999:
+            return False
+    else:
+        # Legacy receipts did not record the extracted direction. Compare the
+        # undirected acute angle so either PDF coordinate convention is accepted.
+        actual_angle = math.degrees(math.atan2(abs(dy), abs(dx)))
+        expected_angle = abs(float(detail.get("angle", 45.0))) % 180.0
+        if expected_angle > 90.0:
+            expected_angle = 180.0 - expected_angle
+        if abs(actual_angle - expected_angle) > 0.75:
+            return False
+    bbox = block.get("bbox") or (0, 0, 0, 0)
+    center_x = (float(bbox[0]) + float(bbox[2])) / 2.0
+    center_y = (float(bbox[1]) + float(bbox[3])) / 2.0
+    size = float(detail.get("fitted_size") or detail.get("size") or 64.0)
+    tolerance = max(24.0, size * 0.9)
+    return (abs(center_x - (page_rect.x0 + page_rect.width / 2.0)) <= tolerance
+            and abs(center_y - (page_rect.y0 + page_rect.height / 2.0)) <= tolerance)
+
+
+def _safe_area_issues(doc: Any, section_of_page: dict[int, dict[str, Any]], tokens: dict[str, Any],
+                      width_pt: float, height_pt: float, render: dict[str, Any]) -> list[dict[str, Any]]:
+    """Check body text against the printable area, excluding running chrome and the exact watermark."""
+    issues: list[dict[str, Any]] = []
+    margin = tokens["page"]["margin"]
+    left, right = margin["left"] * MM_TO_PT, width_pt - margin["right"] * MM_TO_PT
+    top, bottom = margin["top"] * MM_TO_PT, height_pt - margin["bottom"] * MM_TO_PT
+    postprocess = render.get("postprocess") or {}
+    watermark = str(postprocess.get("watermark") or "")
+    watermark_detail = postprocess.get("watermark_detail") or {}
+    for number, page in enumerate(doc, start=1):
+        section = section_of_page.get(number, {})
+        if section.get("role") in ("cover", "fullbleed"):
+            continue
+        images = page.get_image_info()
+        edge_image = any(
+            info["bbox"][0] < 6 or info["bbox"][2] > width_pt - 6
+            or info["bbox"][1] < 6 or info["bbox"][3] > height_pt - 6
+            for info in images
+        )
+        severity = "warning" if edge_image else "error"
+        for block in page.get_text("dict").get("blocks", []):
+            if block.get("type") != 0:
+                continue
+            if watermark and _is_watermark_block(block, page.rect, watermark, watermark_detail):
+                continue
+            x0, y0, x1, y1 = block["bbox"]
+            text = "".join(str(span.get("text") or "") for line in block.get("lines") or []
+                           for span in line.get("spans") or [])
+            if not text.strip():
+                continue
+            header_base = margin["top"] * MM_TO_PT / 2
+            footer_base = height_pt - margin["bottom"] * MM_TO_PT / 2
+            if y1 <= top - 2 and y0 >= header_base - 14 and y1 <= header_base + 6:
+                continue  # running header band
+            if y0 >= bottom + 2 and y0 >= footer_base - 14 and y1 <= footer_base + 6:
+                continue  # running footer band
+            problems = []
+            if x0 < left - 1.5 or x1 > right + 1.5:
+                problems.append("horizontal")
+            if y0 < top - 1.5 or y1 > bottom + 1.5:
+                problems.append("vertical")
+            if problems:
+                record = issue("text_outside_margins",
+                               f"Text on page {number} crosses the {', '.join(problems)} page margin.",
+                               hint="A bleed image can justify a warning; otherwise fix the overflowing block.")
+                record["severity"] = severity
+                issues.append(record)
+    return issues
+
+
 def run(
     pdf_path: Path,
     manifest: dict[str, Any],
@@ -229,7 +321,6 @@ def run(
         width_pt = float(manifest["page"]["width_mm"]) * MM_TO_PT
         height_pt = float(manifest["page"]["height_mm"]) * MM_TO_PT
         margin = tokens["page"]["margin"]
-        left, right = margin["left"] * MM_TO_PT, width_pt - margin["right"] * MM_TO_PT
         top, bottom = margin["top"] * MM_TO_PT, height_pt - margin["bottom"] * MM_TO_PT
         ranges = pagemap.section_pages(sections, page_map, pages)
         section_of_page: dict[int, dict[str, Any]] = {}
@@ -356,38 +447,7 @@ def run(
             issues.append(issue("file_size_large", f"The PDF is {pdf_path.stat().st_size / 1048576:.1f} MB."))
 
         # -- safe area -----------------------------------------------------
-        for number, page in enumerate(doc, start=1):
-            section = section_of_page.get(number, {})
-            if section.get("role") in ("cover", "fullbleed"):
-                continue
-            images = page.get_image_info()
-            edge_image = any(
-                info["bbox"][0] < 6 or info["bbox"][2] > width_pt - 6
-                or info["bbox"][1] < 6 or info["bbox"][3] > height_pt - 6
-                for info in images
-            )
-            severity = "warning" if edge_image else "error"
-            for block in page.get_text("blocks"):
-                x0, y0, x1, y1, text = block[0], block[1], block[2], block[3], block[4]
-                if not str(text).strip():
-                    continue
-                header_base = margin["top"] * MM_TO_PT / 2
-                footer_base = height_pt - margin["bottom"] * MM_TO_PT / 2
-                if y1 <= top - 2 and y0 >= header_base - 14 and y1 <= header_base + 6:
-                    continue  # running header band
-                if y0 >= bottom + 2 and y0 >= footer_base - 14 and y1 <= footer_base + 6:
-                    continue  # running footer band
-                problems = []
-                if x0 < left - 1.5 or x1 > right + 1.5:
-                    problems.append("horizontal")
-                if y0 < top - 1.5 or y1 > bottom + 1.5:
-                    problems.append("vertical")
-                if problems:
-                    record = issue("text_outside_margins",
-                                   f"Text on page {number} crosses the {', '.join(problems)} page margin.",
-                                   hint="A bleed image can justify a warning; otherwise fix the overflowing block.")
-                    record["severity"] = severity
-                    issues.append(record)
+        issues.extend(_safe_area_issues(doc, section_of_page, tokens, width_pt, height_pt, render))
 
         # -- captions, split blocks and title breaks ---------------------
         issues.extend(_block_issues(doc, page_text, pdf_path.parent / "document.html"))

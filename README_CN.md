@@ -102,7 +102,7 @@ Python 3.10+ 以及 [`skills/pdf-master/requirements.txt`](skills/pdf-master/req
 | [`skills/pdf-master/workflows/`](skills/pdf-master/workflows/) | 路由、快速与引导模式、配置档、阶段、失败恢复 |
 | [`skills/pdf-master/references/`](skills/pdf-master/references/) | 角色、内容契约、组件、模式、风格、图表 |
 | [`skills/pdf-master/scripts/README.md`](skills/pdf-master/scripts/README.md) | 每个工具、其参数与回执 |
-| [排版、配图、换图与交付开发交接书](docs/zh/visuals-and-delivery.md) | 拟开发的页面设计、自动选图、人工换图和导出功能，含验收用例 |
+| [排版、配图、换图与交付实施交接书](docs/zh/visuals-and-delivery.md) | 已实现的页面设计、自动选图、人工换图和导出功能，含验收标准与整改清单 |
 | [`docs/`](docs/) | 定位、技术设计、能力映射、快速开始、常见问题、维护者规则 |
 | [`docs/zh/`](docs/zh/) | 中文同步文档 |
 

@@ -196,16 +196,29 @@ def _lint_css(path: Path, allow_hex: bool = False) -> list[str]:
 def _validate_shell(path: Path) -> list[str]:
     from jinja2 import Environment, StrictUndefined
     from pdfm import markdown
+    from pdfm.builder import _Slots
 
     problems: list[str] = []
-    try:
-        html = Environment(undefined=StrictUndefined, autoescape=False, trim_blocks=True,
-                           lstrip_blocks=True).from_string(path.read_text(encoding="utf-8")).render(**SAMPLE_CONTEXT)
-    except Exception as exc:  # noqa: BLE001 - reported as a problem
-        return [f"{path.name}: template error: {exc}"]
-    titles = list(markdown.parse_fragment(html).iter("h1"))
-    if len(titles) != 1:
-        problems.append(f"{path.name}: a shell must render exactly one <h1>, found {len(titles)}")
+    environment = Environment(undefined=StrictUndefined, autoescape=False, trim_blocks=True, lstrip_blocks=True)
+    variants = (
+        ("empty optional assets", {}),
+        ("populated optional assets", {"cover_image": "assets/cover.png", "cover_alt": "示例封面主图"}),
+    )
+    for label, optional_assets in variants:
+        context = dict(SAMPLE_CONTEXT)
+        context.update({
+            "document": _Slots(SAMPLE_CONTEXT["document"]),
+            "assets": _Slots({**SAMPLE_CONTEXT["assets"], **optional_assets}),
+            "meta": _Slots(),
+        })
+        try:
+            html = environment.from_string(path.read_text(encoding="utf-8")).render(**context)
+        except Exception as exc:  # noqa: BLE001 - reported as a problem
+            problems.append(f"{path.name} ({label}): template error: {exc}")
+            continue
+        titles = list(markdown.parse_fragment(html).iter("h1"))
+        if len(titles) != 1:
+            problems.append(f"{path.name} ({label}): a shell must render exactly one <h1>, found {len(titles)}")
     return problems
 
 

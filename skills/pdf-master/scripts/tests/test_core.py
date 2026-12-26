@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Core library tests: contracts, page mapping, builder and the publish gate.
 
-No browser is required; rendering is covered by the end-to-end runs.
+Most tests run without a browser; the DOM probe regression class measures real
+Chromium layout for inline fragments, SVG and print-viewport resolution.
 """
 
 from __future__ import annotations
@@ -11,13 +12,15 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from pdfm import builder, checks_dom, checks_pdf, checks_static, frontmatter, markdown, pagemap, pipeline, vocabulary  # noqa: E402
+from pdfm import builder, checks_dom, checks_pdf, checks_static, frontmatter, markdown, pagemap, pipeline, postprocess, vocabulary  # noqa: E402
 from pdfm import project as project_module  # noqa: E402
+from pdfm.browser import open_page  # noqa: E402
 from pdfm import tokens as tokens_module  # noqa: E402
 from pdfm.errors import PdfmError  # noqa: E402
 
@@ -687,6 +690,136 @@ class DomRecordTests(unittest.TestCase):
         self.assertIn("320px", issues[1]["message"])
 
 
+class DomProbeRegressionTests(unittest.TestCase):
+    """Browser regressions for line fragments, SVG and print-width measurements."""
+
+    def _probe(self, body: str, width: int = 460) -> list[dict]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "document.html"
+            path.write_text(
+                "<!doctype html><html><head><meta charset='utf-8'><style>"
+                "body{margin:0}.section-body{font-family:Arial,sans-serif;font-size:16px;line-height:24px;"
+                f"width:{width}px}}p{{margin:0 0 24px}}code{{overflow-wrap:anywhere}}"
+                "</style></head><body><main class='document'><section data-pdfm-section='1' data-role='chapter'>"
+                f"<div class='section-body'>{body}</div></section></main></body></html>",
+                encoding="utf-8",
+            )
+            with open_page(path, print_media=True,
+                           viewport={"width": width + 40, "height": 900}) as (page, _spec):
+                return page.evaluate(checks_dom.PROBE_JS, {"minDpi": 150, "pageContentPx": 900})
+
+    def test_wrapped_inline_elements_do_not_overlap(self) -> None:
+        body = (
+            "<p>PrismaDesk 在桌面端确立了保守的默认安全姿态：启动即处于 "
+            "<code>RoleMode::ControllerOnly</code>——<strong>零入站 UDP 监听、零信令宿主注册、零局域网信标广播</strong>"
+            "（仅被动监听发现包）。只有在显式传入 <code>--enable-host</code>、<code>--smoke-host</code>、"
+            "<code>--console-host</code>、<code>--install-service</code> 或于设置页手动开启时，才启用桌面宿主接受入站连接，"
+            "且 <code>--controller-only</code> 始终具有最高优先级。<a href='#later'>跨行链接文本也需要按行片段测量</a>"
+            "后续正文继续折行，确保多个行内元素分布在不同行。</p>"
+        )
+        findings = self._probe(body)
+        self.assertEqual([item for item in findings if item["code"] == "text_overlap"], [])
+
+    def test_physical_text_overlap_is_still_reported(self) -> None:
+        body = ("<p>第一段正文用于建立正常的文本行框。</p>"
+                "<p style='position:relative;margin-top:-48px'>第二段正文通过负边距与第一段真实叠压。</p>")
+        findings = self._probe(body)
+        self.assertTrue(any(item["code"] == "text_overlap" for item in findings), findings)
+
+    def test_svg_text_is_exempt_but_html_overflow_is_reported(self) -> None:
+        body = (
+            "<figure><svg class='diagram-svg' role='img' aria-label='流程' viewBox='0 0 640 215' "
+            "style='width:640px;height:215px'><text x='20' y='40'>正常绘制在 viewBox 内的文字</text></svg></figure>"
+            "<pre style='white-space:nowrap'>unbroken HTML content that is deliberately far wider than its containing block "
+            "and must still trigger the content overflow check</pre>"
+        )
+        findings = self._probe(body, width=700)
+        self.assertFalse(any(item["code"] == "content_overflow" and item["tag"] == "text" for item in findings))
+        self.assertTrue(any(item["code"] == "content_overflow" and item["tag"] == "pre" for item in findings), findings)
+
+    def test_dom_run_uses_print_content_width_for_image_dpi(self) -> None:
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _project(tmp, {
+                "10-a.md": "# 章\n\n"
+                           '<figure class="figure" data-size="full"><img src="assets/high.png" alt="高分辨率图">'
+                           "<figcaption>高分辨率图</figcaption></figure>\n\n"
+                           '<figure class="figure" data-size="full"><img src="assets/low.png" alt="低分辨率图">'
+                           "<figcaption>低分辨率图</figcaption></figure>\n",
+            })
+            Image.new("RGB", (1800, 840), (20, 40, 60)).save(project.assets / "high.png")
+            Image.new("RGB", (500, 234), (60, 40, 20)).save(project.assets / "low.png")
+            # A full-column style stretches both images to the content width, so the
+            # 500 px image renders at ~73 dpi and must still be an error.
+            (project.theme / "overrides.css").write_text(
+                'figure[data-size="full"] img { width: 100%; }\n', encoding="utf-8")
+            manifest = builder.build(project)
+            with mock.patch.object(checks_dom, "open_page", wraps=checks_dom.open_page) as opened:
+                issues = checks_dom.run(project, manifest)
+            viewport = opened.call_args.kwargs["viewport"]
+            tokens = tokens_module.load(project.theme)
+            width_mm, height_mm = tokens_module.content_box_mm(tokens)
+            self.assertEqual(viewport, {"width": round(width_mm * 96 / 25.4),
+                                        "height": round(height_mm * 96 / 25.4)})
+            self.assertGreaterEqual(round(1800 / (viewport["width"] / 96)), 250)
+            self.assertFalse(any(item["code"] == "image_resolution_warning" for item in issues), issues)
+            self.assertEqual(sum(item["code"] == "image_low_resolution" for item in issues), 1, issues)
+
+
+class PdfSafeAreaRegressionTests(unittest.TestCase):
+    def test_long_watermarks_are_exempt_but_same_text_body_overflow_is_not(self) -> None:
+        import fitz
+
+        tokens = tokens_module.default_tokens()
+        width_pt, height_pt = 210 * checks_pdf.MM_TO_PT, 297 * checks_pdf.MM_TO_PT
+        for text in ("内部审阅·仅供架构技术评审使用", "Internal architecture review - not for distribution"):
+            with self.subTest(watermark=text), tempfile.TemporaryDirectory() as tmp:
+                doc = fitz.open()
+                self.addCleanup(doc.close)
+                page = doc.new_page(width=width_pt, height=height_pt)
+                detail = postprocess._draw_watermark(doc, text, Path(tmp) / "theme")
+                render = {"postprocess": {"watermark": text, "watermark_detail": detail}}
+                issues = checks_pdf._safe_area_issues(
+                    doc, {1: {"id": "sec-10", "role": "chapter"}}, tokens, width_pt, height_pt, render)
+                self.assertEqual([item for item in issues if item["code"] == "text_outside_margins"], [])
+                page.insert_text((2, 100), text, fontsize=12, fontname="china-s")
+                issues = checks_pdf._safe_area_issues(
+                    doc, {1: {"id": "sec-10", "role": "chapter"}}, tokens, width_pt, height_pt, render)
+                outside = [item for item in issues if item["code"] == "text_outside_margins"]
+                self.assertEqual(len(outside), 1, issues)
+                self.assertEqual(outside[0]["severity"], "error")
+
+
+class StaticAuthoringWarningTests(unittest.TestCase):
+    def test_duplicate_toc_directive_warns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _project(tmp, {
+                "01-toc.md": "---\nrole: toc\n---\n# 目录\n\n<!-- pdfm:toc -->\n",
+                "10-a.md": "# 第一章\n\n正文。\n",
+            })
+            manifest = builder.build(project)
+            issues = checks_static.run(project, manifest)
+            duplicate = [item for item in issues if item["code"] == "duplicate_toc"]
+            self.assertEqual(len(duplicate), 1, issues)
+            self.assertEqual(duplicate[0]["severity"], "warning")
+
+    def test_same_role_page_label_restart_warns(self) -> None:
+        for first_label, expected in (("decimal", 1), ("inherit", 0)):
+            with self.subTest(first_label=first_label), tempfile.TemporaryDirectory() as tmp:
+                project = _project(tmp, {
+                    "10-a.md": f"---\nlabel: {first_label}\n---\n# 第一章\n\n正文。\n",
+                    "20-b.md": "# 第二章\n\n正文。\n",
+                })
+                manifest = builder.build(project)
+                issues = checks_static.run(project, manifest)
+                restarts = [item for item in issues if item["code"] == "page_label_restart"]
+                self.assertEqual(len(restarts), expected, issues)
+                if restarts:
+                    self.assertEqual(restarts[0]["section"], "sec-20")
+                    self.assertEqual(restarts[0]["severity"], "warning")
+
+
 class TemplateToolTests(unittest.TestCase):
     def test_index_lists_builtin_workspaces(self) -> None:
         import template_tool
@@ -701,6 +834,47 @@ class TemplateToolTests(unittest.TestCase):
         with self.assertRaises(PdfmError) as ctx:
             template_tool.resolve_root("standard", "style")
         self.assertEqual(ctx.exception.code, "template_root_not_registered")
+
+    def test_every_builtin_workspace_validates(self) -> None:
+        import template_tool
+
+        for kind in template_tool.KINDS:
+            entries = [entry for entry in template_tool.load_index(kind) if entry["scope"] == "builtin"]
+            self.assertTrue(entries, kind)
+            for entry in entries:
+                with self.subTest(kind=kind, workspace=entry["id"]):
+                    root = Path(entry["root"])
+                    manifest = template_tool._read_manifest(kind, root)
+                    result = template_tool.validate_workspace(kind, root, manifest)
+                    self.assertEqual(result["problems"], [], result)
+                    self.assertTrue(result["ok"])
+
+    def test_standard_layout_applies_with_and_without_cover_image(self) -> None:
+        import template_tool
+        from PIL import Image
+
+        style_root = Path(next(entry["root"] for entry in template_tool.load_index("style")
+                               if entry["id"] == "technical-deepdive" and entry["scope"] == "builtin"))
+        layout_root = Path(next(entry["root"] for entry in template_tool.load_index("layout")
+                                if entry["id"] == "standard" and entry["scope"] == "builtin"))
+        with tempfile.TemporaryDirectory() as tmp:
+            for with_cover in (False, True):
+                with self.subTest(with_cover=with_cover):
+                    project = _project(str(Path(tmp) / str(with_cover)), {
+                        "00-cover.md": "---\nrole: cover\n---\n# 封面\n",
+                        "10-a.md": "# 第一章\n\n正文。\n",
+                    })
+                    receipt = template_tool.apply_layers(
+                        project, {"style": style_root, "layout": layout_root}, with_skeleton=False)
+                    self.assertTrue(receipt["ok"])
+                    if with_cover:
+                        Image.new("RGB", (32, 32), (20, 40, 60)).save(project.assets / "cover.png")
+                        project.data["assets"] = {"cover_image": "assets/cover.png", "cover_alt": "封面主图"}
+                        project.save()
+                    builder.build(project)
+                    html = project.document_html.read_text(encoding="utf-8")
+                    self.assertEqual('class="cover-figure"' in html, with_cover)
+                    self.assertEqual('alt="封面主图"' in html, with_cover)
 
 
 class AuditRegressionTests(unittest.TestCase):

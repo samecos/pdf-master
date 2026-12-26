@@ -14,6 +14,7 @@ from typing import Any
 
 import lxml.html
 
+from . import pagemap, tokens as tokens_module
 from .project import Project
 from .vocabulary import issue
 
@@ -118,6 +119,35 @@ def run(project: Project, manifest: dict[str, Any]) -> list[dict[str, Any]]:
         has_media = section.findall(".//img") or section.findall(".//svg")
         if not text and not has_media:
             issues.append(issue("empty_section", f"Section '{sid}' has no text and no figure.", section=sid))
+        toc_navs = [nav for nav in section.iter("nav") if nav.get("data-pdfm-toc") == "1"]
+        if len(toc_navs) > 1:
+            record = issue(
+                "duplicate_toc",
+                f"Section '{sid}' renders {len(toc_navs)} table-of-contents blocks.",
+                f'section[data-pdfm-section="{index}"]',
+                "Remove the '<!-- pdfm:toc -->' directive when the role: toc shell already renders '{{ toc }}'.",
+                section=sid,
+            )
+            record["severity"] = "warning"
+            issues.append(record)
+
+    section_records = manifest["sections"]
+    regimes = pagemap.label_regimes(section_records, tokens_module.load(project.theme))
+    for index in range(1, len(section_records)):
+        previous, current = section_records[index - 1], section_records[index]
+        before, after = regimes[index - 1], regimes[index]
+        if (previous["role"] == current["role"] and before.get("key") != after.get("key")
+                and after.get("style") not in (None, "none") and before.get("style") == after.get("style")
+                and int(after.get("start", 1)) == 1):
+            record = issue(
+                "page_label_restart",
+                f"Section '{current['id']}' restarts {after['style']} page labels at 1 after the adjacent "
+                f"same-role section '{previous['id']}'.",
+                section=current["id"],
+                hint="Use label: inherit consistently or make the page_labels token regime explicit.",
+            )
+            record["severity"] = "warning"
+            issues.append(record)
 
     toc_sections = [s for s in manifest["sections"] if s["role"] == "toc"]
     if toc_sections and not manifest["toc"]:

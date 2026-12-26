@@ -57,7 +57,9 @@ records the measured boundary feature by feature.
 - **Accessibility** — tagged PDF structure tree, document language, alternative text
   on images and SVG. PDF/UA conformance is **not** claimed or validated.
 - **Delivery** — document metadata, optional AES-256 encryption at publish, a
-  delivery receipt with SHA-256, and a snapshot of the authored state.
+  delivery receipt with SHA-256, and a snapshot of the authored state. Delivery plans
+  add independent format, protection and watermark choices for multiple named outputs,
+  with per-watermark review previews before confirmation.
 - **Out of scope** — PDF/A and PDF/X conversion, form fields, JavaScript, embedded
   media, OCR, automatic footnotes, "see page N" cross-references, diagram DSLs, and
   formulas as selectable text (formulas are vector paths).
@@ -78,6 +80,22 @@ records the measured boundary feature by feature.
 | **Manifest / receipt** | `build/manifest.json` records the build; a receipt is a command's `--json` result. |
 | **Mode** vs **runtime mode** | A mode is a communication structure (`pyramid`, `briefing`, `narrative`, `instructional`, `showcase`); a runtime mode is Quick Mode or Guided Mode. Always qualify. |
 | **Reference** vs **`(binding)`** | A Reference is a starting sketch the Executor adapts freely; `(binding)` requires literal adherence. |
+
+## Figure and Delivery Entry Points
+
+The selected route decides when these tools run; [`scripts/README.md`](scripts/README.md)
+owns their complete flags, receipts and error codes.
+
+- `pdf_project.py figures` lists stable figure placements and bindings;
+  `pdf_project.py match-figures` ranks local candidates offline and preserves human locks.
+- `figure_assets.py` is the only writer of `assets/figures.json`; it compares, replaces,
+  crops, locks, unlocks, undoes and applies preview requests by id.
+- `render_pdf.py --plan PLAN.json --review` verifies every watermark variant and returns
+  `previews` without publishing. After confirmation, the same `--plan` call delivers the
+  batch; `--deliver` without a plan selects the Quick default.
+- Publication and delivery require a passing report bound to the current inputs. An
+  `inputs_stale` or `inputs_unverified` result means rerun `quick-verify`, never publish
+  the old draft.
 
 ## Global Execution Discipline
 

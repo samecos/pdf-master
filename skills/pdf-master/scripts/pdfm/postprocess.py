@@ -8,6 +8,7 @@ header and footer text, document metadata and the document language.
 
 from __future__ import annotations
 
+import math
 import os
 import platform
 import re
@@ -226,6 +227,18 @@ def _draw_running_chrome(
     return {"font": used_family, "font_file": str(font_file) if font_file else "helv", "pages": drawn_pages}
 
 
+_DASH_VARIANTS = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2212": "-"})
+
+
+def normalize_watermark_text(text: str) -> str:
+    """Normalize watermark text for comparison with extracted PDF text.
+
+    Whitespace is ignored and hyphen/dash glyph variants are folded because a
+    font can map them onto one shared glyph that extracts as another code point.
+    """
+    return re.sub(r"\s+", "", str(text or "")).translate(_DASH_VARIANTS)
+
+
 def _watermark_font(text: str, theme_dir: Path) -> tuple[Any, Path | None]:
     """Return a text font that can draw the watermark, preferring static CJK families."""
     import fitz
@@ -252,7 +265,8 @@ def _watermark_font(text: str, theme_dir: Path) -> tuple[Any, Path | None]:
 
 def _draw_watermark(doc: Any, text: str, theme_dir: Path, *, angle: float = 45.0,
                     size: float = 64.0, opacity: float = 0.14,
-                    color: tuple[float, float, float] = (0.72, 0.12, 0.12)) -> dict[str, Any]:
+                    color: tuple[float, float, float] = (0.72, 0.12, 0.12),
+                    dark_pages: set[int] | None = None) -> dict[str, Any]:
     """Stamp one centred, rotated watermark on every page.
 
     ``Page.insert_text(rotate=...)`` only accepts multiples of 90 in PyMuPDF,
@@ -264,7 +278,13 @@ def _draw_watermark(doc: Any, text: str, theme_dir: Path, *, angle: float = 45.0
     font, font_file = _watermark_font(text, theme_dir)
     stamped = 0
     fitted = size
-    for page in doc:
+    observed_direction: list[float] | None = None
+    normalized_text = normalize_watermark_text(text)
+    expected_angle = abs(float(angle)) % 180.0
+    if expected_angle > 90.0:
+        expected_angle = 180.0 - expected_angle
+    lightened_pages: list[int] = []
+    for page_number, page in enumerate(doc, start=1):
         page.wrap_contents()
         rect = page.rect
         if rect.width <= 0 or rect.height <= 0:
@@ -277,18 +297,46 @@ def _draw_watermark(doc: Any, text: str, theme_dir: Path, *, angle: float = 45.0
             width = font.text_length(text, fontsize=effective)
         fitted = min(fitted, effective)
         cx, cy = rect.width / 2.0, rect.height / 2.0
+        page_color, page_opacity = color, opacity
+        if dark_pages and page_number in dark_pages:
+            page_color = (0.96, 0.58, 0.58)
+            page_opacity = max(opacity, 0.22)
+            lightened_pages.append(page_number)
         writer = fitz.TextWriter(rect)
         writer.append(fitz.Point(cx - width / 2.0, cy + effective * 0.35), text,
                       font=font, fontsize=effective)
-        writer.write_text(page, color=color, opacity=opacity,
+        writer.write_text(page, color=page_color, opacity=page_opacity,
                           morph=(fitz.Point(cx, cy), fitz.Matrix(float(angle))))
+        if observed_direction is None:
+            for block in reversed(page.get_text("dict").get("blocks", [])):
+                for line in reversed(block.get("lines", [])):
+                    line_text = "".join(str(span.get("text") or "") for span in line.get("spans") or [])
+                    direction = line.get("dir")
+                    if normalize_watermark_text(line_text) != normalized_text or not direction:
+                        continue
+                    dx, dy = float(direction[0]), float(direction[1])
+                    actual_angle = math.degrees(math.atan2(abs(dy), abs(dx)))
+                    if abs(actual_angle - expected_angle) > 0.75:
+                        continue
+                    bbox = line.get("bbox") or (0, 0, 0, 0)
+                    center_x = (float(bbox[0]) + float(bbox[2])) / 2.0
+                    center_y = (float(bbox[1]) + float(bbox[3])) / 2.0
+                    tolerance = max(24.0, effective * 0.9)
+                    if (abs(center_x - cx) > tolerance) or (abs(center_y - cy) > tolerance):
+                        continue
+                    observed_direction = [dx, dy]
+                    break
+                if observed_direction is not None:
+                    break
         stamped += 1
     return {
         "angle": float(angle),
+        "direction": observed_direction,
         "size": float(size),
         "fitted_size": round(fitted, 2),
         "opacity": float(opacity),
         "pages": stamped,
+        "lightened_pages": lightened_pages,
         "font": font_file.name if font_file else "helv",
     }
 
@@ -337,8 +385,18 @@ def finalize(
             receipt["lang_error"] = str(exc)[:120]
         receipt["chrome"] = _draw_running_chrome(doc, ranges, tokens, document, labels, theme_dir)
         if watermark:
+            from .tokens import relative_luminance
+
             receipt["watermark"] = watermark
-            receipt["watermark_detail"] = _draw_watermark(doc, watermark, theme_dir)
+            cover_background = str((tokens.get("cover") or {}).get("background")
+                                   or (tokens.get("color") or {}).get("surface_alt") or "")
+            dark_pages: set[int] = set()
+            if cover_background and relative_luminance(cover_background) < 0.18:
+                for entry in ranges:
+                    if (entry.get("section") or {}).get("role") == "cover":
+                        dark_pages.update(range(int(entry["start"]), int(entry["end"]) + 1))
+            receipt["watermark_detail"] = _draw_watermark(
+                doc, watermark, theme_dir, dark_pages=dark_pages)
         try:
             doc.subset_fonts()
             receipt["fonts_subset"] = True

@@ -570,6 +570,20 @@ def _verify_searchable(doc: Any, source_path: Path, name: str, checks: list[str]
         _require(links_now == links_src, name, "links",
                  f"Link count differs from the verified draft ({links_now} vs {links_src}).")
         checks.append("links")
+        source_catalog = source.pdf_catalog()
+        derived_catalog = doc.pdf_catalog()
+        source_tagged = source.xref_get_key(source_catalog, "StructTreeRoot")
+        if source_tagged[0] != "null":
+            derived_tagged = doc.xref_get_key(derived_catalog, "StructTreeRoot")
+            _require(derived_tagged[0] != "null", name, "tagged",
+                     "The structure tree was lost while deriving the searchable PDF.")
+            checks.append("tagged")
+        source_lang = source.xref_get_key(source_catalog, "Lang")
+        if source_lang[0] != "null":
+            derived_lang = doc.xref_get_key(derived_catalog, "Lang")
+            _require(derived_lang == source_lang, name, "lang",
+                     f"Document language differs from the verified draft ({source_lang[1]!r}).")
+            checks.append("lang")
         not_embedded = [font[3] for page in doc for font in page.get_fonts(full=True)
                         if font[1] == "n/a" and font[2] != "Type3"]
         _require(not not_embedded, name, "fonts", "Derived PDF has a font that is not embedded.")
@@ -790,11 +804,31 @@ def deliver(project: Project, raw_plan: dict[str, Any], *, review: bool = False)
                      for output in plan["outputs"]}
 
         if review:
-            preview_variant = variants[plan["outputs"][0]["watermark"]]
-            preview_receipt = preview.build(project, pdf_path=preview_variant["draft"],
-                                            labels=preview_variant["labels"])
+            previews: list[dict[str, Any]] = []
+            previews_by_watermark: dict[str | None, dict[str, Any]] = {}
+            for index, watermark in enumerate(_distinct_watermarks(plan["outputs"])):
+                variant = variants[watermark]
+                output_dir = project.validation / "preview"
+                if index:
+                    output_dir = output_dir / "variants" / variant["variant_dir"].name
+                receipt = preview.build(project, pdf_path=variant["draft"], labels=variant["labels"],
+                                        output_dir=output_dir)
+                summary = {
+                    "contact_sheet": receipt["contact_sheet"],
+                    "pages_dir": receipt["pages_dir"],
+                    "pages": receipt["pages"],
+                    "files": receipt["files"],
+                    "dpi": receipt["dpi"],
+                    "watermark": watermark,
+                    "draft_sha256": variant["draft_sha256"],
+                }
+                previews.append(summary)
+                previews_by_watermark[watermark] = summary
             options = [_option_view(output, variants[output["watermark"]], estimates[output["name"]])
                        for output in plan["outputs"]]
+            for option in options:
+                summary = previews_by_watermark[option["watermark"]]
+                option["preview"] = {key: summary[key] for key in ("contact_sheet", "pages_dir", "watermark")}
             return {
                 "schema": REVIEW_SCHEMA,
                 "review": True,
@@ -803,15 +837,8 @@ def deliver(project: Project, raw_plan: dict[str, Any], *, review: bool = False)
                 "confidentiality_label": str(project.document.get("confidentiality") or ""),
                 "inputs": {"schema": live["schema"], "source": live["source"]},
                 "options": options,
-                "preview": {
-                    "contact_sheet": preview_receipt["contact_sheet"],
-                    "pages_dir": preview_receipt["pages_dir"],
-                    "pages": preview_receipt["pages"],
-                    "files": preview_receipt["files"],
-                    "dpi": preview_receipt["dpi"],
-                    "watermark": preview_variant["watermark"],
-                    "draft_sha256": preview_variant["draft_sha256"],
-                },
+                "preview": previews[0],
+                "previews": previews,
                 "local_project_readable": True,
                 "notice": LOCAL_NOTICE,
                 "environment": pipeline.environment(),

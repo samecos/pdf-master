@@ -41,7 +41,7 @@ surface falls back to the canonical channel and does not block the route.
 | `confidential_delivery_rejected` | Yes | Nothing was written; select only `open-password` PDF outputs or drop `confidential` | Confirm the delivery choice if unclear | Delivery |
 | `derived_output_invalid`, `batch_commit_failed` or `batch_conflict` | Yes | No batch is published; staging and any new batch directory are removed | No | Delivery |
 | Inputs change while a delivery plan runs (`inputs_stale`, `inputs_changed_during_build`, `inputs_unverified`) | Yes | Nothing was published and staging was removed; rerun once the project is stable | No | Verify, then Delivery |
-| Delivery review requested (`--review`, or the user asked to choose or review) | No (not published) | Show filenames, estimated sizes, searchability, password requirement and preview; wait for explicit confirmation | Choose or confirm | Delivery |
+| Delivery review requested (`--review`, or the user asked to choose or review) | No (not published) | Show filenames, estimated sizes, searchability, password requirement and every per-watermark preview in `previews`; wait for explicit confirmation | Choose or confirm | Delivery |
 | Fresh, resumed, compacted or unknown context | Yes until rebuilt | Read `project.json`, `validation/report.json`, then `pdf_project.py next-commands` | No | The reported stage |
 
 ---

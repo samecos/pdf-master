@@ -1,11 +1,11 @@
 # Visual Review Rubric
 
-Load only for an explicit visual-review request, on a vision host, after `quick-verify` has passed. Review the contact sheet and the flagged pages; never edit the PDF.
+Load only for an explicit visual-review request after `quick-verify` has passed. On a vision host, review the contact sheet and the flagged pages; without vision, return a pending review with preview evidence. Never edit the PDF.
 
 ## §0 Prerequisites
 
 - `validation/preview/contact_sheet.png` exists and matches the current draft.
-- The reviewer can see images. Without vision, say so and stop.
+- If the reviewer cannot see images, do not issue a visual verdict. Return `status: "pending"`, the contact sheet and per-page preview paths for a human reviewer.
 - The reviewer knows the mode and style the document was authored under. Judge the document against its own intent, not against a personal preference.
 
 ## §1 Hard Rules (fix every hit)
@@ -48,15 +48,32 @@ Load only for an explicit visual-review request, on a vision host, after `quick-
 
 ```json
 {
+  "status": "completed",
   "pages_reviewed": 9,
+  "previews": {
+    "contact_sheet": "validation/preview/contact_sheet.png",
+    "pages_dir": "validation/preview/pages"
+  },
   "findings": [
-    {"page": 4, "section": "sec-10", "rule": "hard-4", "severity": "high",
-     "observation": "Page 4 is three paragraphs of prose with no entry point.",
-     "suggestion": "Open with the table or add a lead paragraph with the key number."}
+    {
+      "page": 4,
+      "section": "sec-10",
+      "element": "the three-paragraph body block",
+      "rule": "hard-4",
+      "severity": "high",
+      "observation": "Page 4 is three paragraphs of prose with no entry point.",
+      "suggestion": "Open with the table or add a lead paragraph with the key number.",
+      "evidence": {
+        "before": "validation/preview/pages/p004.png",
+        "after": null
+      }
+    }
   ],
-  "verdict": "accept | fix-then-accept | rework"
+  "verdict": "fix-then-accept"
 }
 ```
+
+`status` is `completed` only when a vision-capable reviewer actually inspected the previews. Without vision, use `status: "pending"`, `verdict: "pending"`, `pages_reviewed: 0`, empty `findings`, and the populated `previews` paths. After an accepted fix, refresh the `evidence.after` path with the regenerated preview instead of inventing a comparison.
 
 ## §6 Dispatch
 

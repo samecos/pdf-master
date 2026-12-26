@@ -105,6 +105,7 @@ class WatermarkTests(unittest.TestCase):
             self.assertEqual(receipt["watermark"], PHASE)
             self.assertEqual(receipt["watermark_detail"]["angle"], 45.0)
             self.assertEqual(receipt["watermark_detail"]["pages"], 2)
+            self.assertEqual(len(receipt["watermark_detail"]["direction"]), 2)
             with fitz.open(output) as doc:
                 self.assertEqual(doc.page_count, 2)
                 for page in doc:
@@ -115,8 +116,50 @@ class WatermarkTests(unittest.TestCase):
                                if "".join(span["text"] for span in line["spans"]) == PHASE]
                     self.assertEqual(len(stamped), 1)
                     dx, dy = stamped[0]["dir"]
+                    self.assertAlmostEqual(dx, receipt["watermark_detail"]["direction"][0], places=5)
+                    self.assertAlmostEqual(dy, receipt["watermark_detail"]["direction"][1], places=5)
                     self.assertAlmostEqual(abs(dx), abs(dy), places=3)
                     self.assertGreater(abs(dx), 0.7)
+
+    def test_dark_cover_pages_use_a_lighter_watermark(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, fitz.open() as doc:
+            doc.new_page(width=595.28, height=841.89)
+            doc.new_page(width=595.28, height=841.89)
+            receipt = postprocess._draw_watermark(doc, PHASE, Path(tmp) / "theme", dark_pages={1})
+            self.assertEqual(receipt["lightened_pages"], [1])
+            colors = []
+            for page in doc:
+                stamped = [line for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])
+                           if "".join(span["text"] for span in line["spans"]) == PHASE]
+                self.assertEqual(len(stamped), 1)
+                colors.append(stamped[0]["spans"][0]["color"])
+            self.assertNotEqual(colors[0], colors[1])
+
+
+class SearchableDeliveryVerificationTests(unittest.TestCase):
+    def test_structure_tree_and_language_must_survive_derivation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "raw.pdf"
+            source = Path(tmp) / "source.pdf"
+            make_pdf(raw, pages=1)
+            with fitz.open(raw) as doc:
+                xref = doc.get_new_xref()
+                doc.update_object(xref, "<< /Type /StructTreeRoot >>")
+                doc.xref_set_key(doc.pdf_catalog(), "StructTreeRoot", f"{xref} 0 R")
+                doc.xref_set_key(doc.pdf_catalog(), "Lang", "(zh-CN)")
+                doc.save(str(source), garbage=4, deflate=True)
+            for key, value, expected in (("StructTreeRoot", "null", "tagged"),
+                                         ("Lang", "(en-US)", "lang")):
+                with self.subTest(check=expected):
+                    derived = Path(tmp) / f"derived-{expected}.pdf"
+                    with fitz.open(source) as doc:
+                        doc.xref_set_key(doc.pdf_catalog(), key, value)
+                        doc.save(str(derived), garbage=4, deflate=True)
+                    with fitz.open(derived) as doc:
+                        with self.assertRaises(PdfmError) as ctx:
+                            delivery._verify_searchable(doc, source, "derived.pdf", [])
+                    self.assertEqual(ctx.exception.code, "derived_output_invalid")
+                    self.assertEqual(ctx.exception.details["check"], expected)
 
 
 class DeliveryFlowTests(unittest.TestCase):
@@ -192,6 +235,8 @@ class DeliveryFlowTests(unittest.TestCase):
         self.assertTrue(files["report-image-locked.pdf"]["password_required"])
         self.assertFalse(files["report-read.pdf"]["password_required"])
         self.assertIsNone(files["report-read.pdf"]["protection"])
+        self.assertIn("tagged", files["report-read.pdf"]["verification"]["checks"])
+        self.assertIn("lang", files["report-read.pdf"]["verification"]["checks"])
 
         with fitz.open(batch / "report-read.pdf") as doc:
             self.assertEqual(doc.page_count, 2)
@@ -254,6 +299,16 @@ class DeliveryFlowTests(unittest.TestCase):
             for path in batch.iterdir():
                 self.assertNotIn(secret.encode("utf-8"), path.read_bytes())
 
+    def test_quick_verify_accepts_short_and_long_watermarks(self) -> None:
+        project = self.make_project()
+        for watermark in (PHASE, "内部审阅·仅供架构技术评审使用",
+                          "Internal architecture review - not for distribution"):
+            with self.subTest(watermark=watermark):
+                report = pipeline.quick_verify(project, with_preview=False, watermark=watermark)
+                self.assertEqual(report["status"], "passed", report.get("errors"))
+                self.assertFalse(any(item["code"] == "text_outside_margins"
+                                     for item in report.get("errors") or []), report.get("errors"))
+
     def test_review_verifies_and_shows_options_without_publishing(self) -> None:
         project = self.make_project()
         plan = {
@@ -262,6 +317,7 @@ class DeliveryFlowTests(unittest.TestCase):
             "outputs": [
                 {"name": "review-read.pdf", "format": "searchable-pdf", "watermark": None},
                 {"name": "review-image.pdf", "format": "image-pdf", "watermark": None, "dpi": 300},
+                {"name": "review-pages.zip", "format": "page-images", "watermark": PHASE, "dpi": 150},
             ],
         }
         plan_path = self.write_plan(project, plan)
@@ -282,6 +338,16 @@ class DeliveryFlowTests(unittest.TestCase):
         preview = payload["preview"]
         self.assertTrue((project.root / preview["contact_sheet"]).is_file())
         self.assertTrue((project.root / preview["pages_dir"]).is_dir())
+        previews = payload["previews"]
+        self.assertEqual(preview, previews[0])
+        self.assertEqual([item["watermark"] for item in previews], [None, PHASE])
+        self.assertEqual(len({item["contact_sheet"] for item in previews}), 2)
+        for item in previews:
+            self.assertTrue((project.root / item["contact_sheet"]).is_file(), item)
+            self.assertTrue((project.root / item["pages_dir"]).is_dir(), item)
+            self.assertEqual(item["pages"], 2)
+        self.assertEqual(options["review-pages.zip"]["preview"]["contact_sheet"], previews[1]["contact_sheet"])
+        self.assertNotEqual(previews[0]["draft_sha256"], previews[1]["draft_sha256"])
         batches = project.exports / "batches"
         self.assertFalse(batches.exists() and any(batches.iterdir()))
         self.assertFalse((project.build / "delivery-staging").exists())

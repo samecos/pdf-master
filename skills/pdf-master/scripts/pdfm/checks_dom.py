@@ -73,6 +73,7 @@ PROBE_JS = r"""
     for (const el of section.querySelectorAll('*')) {
       const tag = el.tagName.toLowerCase();
       if (skipTags.includes(tag)) continue;
+      const inSvg = tag === 'svg' || !!el.closest('svg');
       const r = el.getBoundingClientRect();
       const style = getComputedStyle(el);
       const rec = { section: info, selector: path(el), tag: tag };
@@ -85,7 +86,8 @@ PROBE_JS = r"""
         const over = Math.max(r.right - right, left - r.left);
         if (over > 1.5) out.push(Object.assign({ code: 'overflow_x', value: Math.round(over * 10) / 10 }, rec));
         const inner = el.scrollWidth - el.clientWidth;
-        if (inner > 2 && el.clientWidth > 0 && ['visible', 'hidden'].includes(style.overflowX) && tag !== 'table') {
+        if (inner > 2 && el.clientWidth > 0 && ['visible', 'hidden'].includes(style.overflowX)
+            && tag !== 'table' && !inSvg) {
           out.push(Object.assign({ code: 'content_overflow', value: inner }, rec));
         }
       }
@@ -125,7 +127,7 @@ PROBE_JS = r"""
       if (style.breakInside === 'avoid' && r.height > cfg.pageContentPx - 2 && !['section', 'main', 'body', 'html'].includes(tag)) {
         out.push(Object.assign({ code: 'unbreakable_too_tall', value: Math.round(r.height) }, rec));
       }
-      if (tag !== 'svg' && !el.closest('svg') && r.width > 0 && r.height > 0 && style.visibility !== 'hidden'
+      if (!inSvg && r.width > 0 && r.height > 0 && style.visibility !== 'hidden'
           && el.textContent.trim().length > 0) {
         const hiddenX = ['hidden', 'clip'].includes(style.overflowX) && el.scrollWidth - el.clientWidth > 2;
         const hiddenY = ['hidden', 'clip'].includes(style.overflowY) && el.scrollHeight - el.clientHeight > 2;
@@ -133,22 +135,31 @@ PROBE_JS = r"""
           out.push(Object.assign({ code: 'text_clipped', value: Math.round(Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight)) }, rec));
         }
       }
-      if (hasDirectText(el) && r.width > 0 && r.height > 0 && style.visibility !== 'hidden' && px(style.opacity) > 0.05
-          && style.position !== 'absolute' && style.position !== 'fixed') {
-        textBoxes.push({ el, r, selector: rec.selector, tag });
+      if (!inSvg && hasDirectText(el) && r.width > 0 && r.height > 0 && style.visibility !== 'hidden'
+          && px(style.opacity) > 0.05 && style.position !== 'absolute' && style.position !== 'fixed') {
+        const fragments = Array.from(el.getClientRects())
+          .filter((fragment) => fragment.width > 1 && fragment.height > 1);
+        if (fragments.length) textBoxes.push({ el, fragments, selector: rec.selector, tag });
       }
     }
     for (let i = 0; i < textBoxes.length; i++) {
       for (let j = i + 1; j < textBoxes.length; j++) {
         const a = textBoxes[i], b = textBoxes[j];
         if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
-        const ix = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
-        const iy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
-        if (ix <= 1.5 || iy <= 1.5) continue;
-        const area = ix * iy;
-        const smaller = Math.min(a.r.width * a.r.height, b.r.width * b.r.height);
-        if (area > 0.3 * smaller && area > 12) {
-          out.push({ code: 'text_overlap', section: info, selector: a.selector + ' | ' + b.selector, tag: a.tag, value: Math.round(area) });
+        let largest = 0;
+        for (const ar of a.fragments) {
+          for (const br of b.fragments) {
+            const ix = Math.min(ar.right, br.right) - Math.max(ar.left, br.left);
+            const iy = Math.min(ar.bottom, br.bottom) - Math.max(ar.top, br.top);
+            if (ix <= 1.5 || iy <= 1.5) continue;
+            const area = ix * iy;
+            const smaller = Math.min(ar.width * ar.height, br.width * br.height);
+            if (area > 0.3 * smaller && area > 12) largest = Math.max(largest, area);
+          }
+        }
+        if (largest > 0) {
+          out.push({ code: 'text_overlap', section: info, selector: a.selector + ' | ' + b.selector,
+            tag: a.tag, value: Math.round(largest) });
         }
       }
     }
@@ -221,7 +232,11 @@ def run(project: Project, manifest: dict[str, Any]) -> list[dict[str, Any]]:
         "pageContentPx": height_mm * 96 / 25.4,
     }
     sections = {s["index"]: s for s in manifest["sections"]}
-    with open_page(project.document_html, print_media=True) as (page, _spec):
+    viewport = {
+        "width": max(1, round(width_mm * 96 / 25.4)),
+        "height": max(1, round(height_mm * 96 / 25.4)),
+    }
+    with open_page(project.document_html, print_media=True, viewport=viewport) as (page, _spec):
         findings = page.evaluate(PROBE_JS, config)
     return _records(findings, sections)
 

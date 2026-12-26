@@ -1,9 +1,12 @@
-# PDF Master development brief — page design, image selection, replacement and delivery
+# PDF Master implementation handoff — page design, image selection, replacement and delivery
 
-**Proposed work for implementers.** Baseline `fd4e01f`. This brief describes
-one change set in four work areas. It does not change the current
-[tool contracts](../skills/pdf-master/scripts/README.md) or [routing](../skills/pdf-master/workflows/routing.md).
-New field names, thresholds and output names below are proposals.
+**Implementation handoff and acceptance baseline.** P0 and work areas A–D were
+implemented at `78cce4b`; the original design baseline was `fd4e01f`. This document now
+records the implemented behaviour and its acceptance criteria rather than proposed work.
+The current [tool contracts](../skills/pdf-master/scripts/README.md) and
+[routing](../skills/pdf-master/workflows/routing.md) remain authoritative. Acceptance
+regressions and remediation status are tracked in the
+[acceptance issue register](zh/visuals-and-delivery-issues.md).
 
 **User outcome.** Give the agent a report, a folder of photographs and a brand
 guide. It should lay out the document, match pictures to claims and flag uncertain
@@ -179,7 +182,7 @@ previous image, crop, credit and caption. Verify both the browser and chat paths
 Offer **format**, **protection** and **watermark** as independent controls.
 Allow multiple named outputs. When the user asks to choose or review, show
 filenames, approximate sizes, text searchability, password requirement and a
-preview after draft verification. Wait for confirmation before publishing.
+preview for each distinct watermark variant after draft verification. Wait for confirmation before publishing.
 Otherwise use the explicit selections or the Quick default of one searchable
 PDF without a password or watermark. An explicit request for confidential
 delivery takes precedence over defaults. Store that choice separately from

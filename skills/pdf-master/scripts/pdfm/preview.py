@@ -115,7 +115,8 @@ def contact_sheet(
 
 
 def build(project: Project, pdf_path: Path | None = None, dpi: int = DEFAULT_DPI,
-          pages: str | None = None, labels: list[str] | None = None) -> dict[str, Any]:
+          pages: str | None = None, labels: list[str] | None = None,
+          output_dir: Path | None = None) -> dict[str, Any]:
     """Render previews for a project draft and return a receipt."""
     import fitz
 
@@ -127,9 +128,10 @@ def build(project: Project, pdf_path: Path | None = None, dpi: int = DEFAULT_DPI
     with fitz.open(pdf_path) as doc:
         total = doc.page_count
     selected = parse_pages(pages, total)
-    pages_dir = project.validation / "preview" / "pages"
+    output_dir = output_dir or project.validation / "preview"
+    pages_dir = output_dir / "pages"
     images = render_pages(pdf_path, pages_dir, dpi=dpi, pages=selected)
-    sheet = project.validation / "preview" / "contact_sheet.png"
+    sheet = output_dir / "contact_sheet.png"
     contact_sheet(images, labels or [], sheet)
     current = {path.name for path in images}
     stale = sorted(p.name for p in pages_dir.glob("p*.png") if p.name not in current) if pages is None else []

@@ -59,6 +59,7 @@ python3 "${SKILL_DIR}/scripts/pdf_project.py" components --json
 
 - **Authoring surface**: one file per section under `<project_path>/content/`, numeric prefixes, frontmatter as in `shared-standards.md` §2.2. Write the argument, not a template of headings.
 - **On-demand loads**: charts, formulas and sourced images → [`executor-figures.md`](../../references/executor-figures.md); a section roster that must be planned → `plan-core.md` (rare in Quick Mode).
+- **Figure identity and matching**: give every sourced or replaceable figure a stable `data-figure-id`. After the placements exist, inspect them with `pdf_project.py figures "<project_path>" --json`, then run `pdf_project.py match-figures "<project_path>" --json` for offline candidates. Existing human locks win; unresolved essential choices need review. Only `figure_assets.py` applies a proposed binding or a manual replacement to `assets/figures.json`.
 - **Early sanity gate (6+ sections)**: write the cover, table of contents, summary and first chapters, then run
   ```bash
   python3 "${SKILL_DIR}/scripts/build_document.py" "<project_path>" --json
@@ -70,7 +71,7 @@ python3 "${SKILL_DIR}/scripts/pdf_project.py" components --json
 
 ## 4. Single-Command Verify, Bounded Check & Publish
 
-1. **Figures verification (only when data charts or generated figures exist)**: run the Quick Mode branch of [`verify-figures`](../stages/verify-figures.md).
+1. **Figures verification**: run [`verify-figures`](../stages/verify-figures.md) when data charts or generated figures exist, including `chart_svg.py --verify`. For sourced or replaceable images, complete the `figures` / `match-figures` review branch from §3 and apply accepted changes through `figure_assets.py`; a preview request is applied once with `figure_assets.py request <request-id>`.
 2. **Run single-command `quick-verify`**:
    ```bash
    python3 "${SKILL_DIR}/scripts/pdf_project.py" quick-verify "<project_path>" [--no-preview] [--json]
@@ -85,7 +86,8 @@ python3 "${SKILL_DIR}/scripts/pdf_project.py" components --json
      ```bash
      python3 "${SKILL_DIR}/scripts/render_pdf.py" "<project_path>" --publish-draft [--encrypt] [--json]
      ```
-     Publishing refuses a failing or stale report. It writes `exports/<slug>.pdf`, a delivery receipt with SHA-256 and a snapshot under `backup/`.
+     Publishing refuses a failing or stale report. It writes `exports/<slug>.pdf`, a delivery receipt with SHA-256 and a snapshot under `backup/`. If it reports `inputs_stale` or `inputs_unverified`, rerun `quick-verify`; never promote the old draft.
+   - **Reviewed multi-output delivery (when requested)**: define the plan using [`scripts/README.md`](../../scripts/README.md), then run `render_pdf.py "<project_path>" --plan delivery-plan.json --review --json`. Show the options and every per-watermark entry in `previews`; `preview` remains the first variant for compatibility. ⛔ **BLOCKING** — wait for the author's confirmation, then rerun the same `--plan` without `--review`. `render_pdf.py "<project_path>" --deliver --json` without a plan selects the Quick default of one unmarked, unprotected searchable PDF.
 4. **Post-delivery revision**: edit the affected `content/` files (renumber nothing by hand — numbering comes from roles), re-run `quick-verify`, then `--publish-draft` again.
 
 Report the published PDF path and page count, the sources and figures used, material advisories (Type 3 fonts, warnings left in place and why), and anything you chose not to do. On request, archive the as-built structure with `pdf_project.py reconstruct-spec`.

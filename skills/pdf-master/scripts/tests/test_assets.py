@@ -572,6 +572,91 @@ class FigureAssetTests(unittest.TestCase):
         after = snapshot(self.project.root)
         self.assertEqual(before, after)
 
+    def test_shared_image_replacement_survives_reopen_match_and_undo(self) -> None:
+        (self.project.content / "20-b.md").write_text(
+            "# 第二章\n\n正文段落三，用于分页测试。\n\n"
+            '<figure class="figure" data-figure-id="diagram-two"><img src="assets/diagram.png" '
+            'alt="第二处结构示意图"><figcaption>第二处结构示意图说明</figcaption></figure>\n',
+            encoding="utf-8",
+        )
+        builder.build(self.project)
+        old_digest = figure_assets.current_draft_digest(self.project)
+        store.append_annotation(
+            self.project, page=1, section="sec-20", kind="figure", note="stale revision",
+            request_id="req-cccccccccccccccc", figure_id="diagram-two", action="lock",
+            expected_revision=0, draft_digest=old_digest,
+        )
+        store.append_annotation(
+            self.project, page=1, section="sec-20", kind="figure", note="stale draft",
+            request_id="req-dddddddddddddddd", figure_id="diagram-two", action="lock",
+            expected_revision=2, draft_digest=old_digest,
+        )
+        replaced = self._apply(
+            "diagram-two", "replace",
+            {"file": str(self.portrait), "confirm": True, "attribution": "Photo by Test",
+             "license": "CC0", "caption": "竖版图注", "alt": "竖版结构图"},
+            output_dir=self.base / "out",
+        )
+        replacement_asset = replaced["proposed_binding"]["asset"]
+        first = figure_assets.show_figure(self.project, "diagram-one")["figure"]
+        self.assertEqual(first["asset"], "assets/diagram.png")
+        self.assertIsNone(figure_assets.show_figure(self.project, "diagram-one")["binding"])
+
+        cropped = self._apply(
+            "diagram-two", "crop",
+            {"fit": "cover", "aspect": "3:2", "focus": "0.2,0.8", "confirm_crop_loss": True},
+            output_dir=self.base / "out",
+        )
+        self.assertEqual(cropped["revision_after"], 2)
+        first_content = self.project.content / "10-a.md"
+        first_content.write_text(
+            first_content.read_text(encoding="utf-8").replace(
+                "正文段落一，用于分页测试。",
+                "前文新增内容，用于触发后续图位重新分页。" * 80,
+            ),
+            encoding="utf-8",
+        )
+        builder.build(self.project)
+        reopened = project_module.load(self.project.root)
+        matched = figure_match.match_project(reopened)
+        second_match = next(item for item in matched["figures"] if item["figure_id"] == "diagram-two")
+        self.assertEqual(second_match["status"], "locked")
+        self.assertTrue(second_match["locked"])
+        self.assertEqual(second_match["selection"]["path"], replacement_asset)
+        first_after_view = figure_assets.show_figure(reopened, "diagram-one")
+        first_after = first_after_view["figure"]
+        self.assertEqual(first_after["asset"], "assets/diagram.png")
+        self.assertIsNone(first_after_view["binding"])
+        record = json.loads((reopened.assets / "figures.json").read_text(encoding="utf-8"))
+        second = next(item for item in record["figures"] if item["id"] == "diagram-two")
+        self.assertEqual(second["focus"], [0.2, 0.8])
+        self.assertEqual(second["fit"], "cover")
+        self.assertTrue(second["locked"])
+
+        err = self._assert_error(
+            "figure_request_stale", figure_assets.service_request,
+            reopened, "req-cccccccccccccccc", {"vision": None})
+        self.assertEqual(err.details["reason"], "revision")
+        err = self._assert_error(
+            "figure_request_stale", figure_assets.service_request,
+            reopened, "req-dddddddddddddddd", {"vision": None})
+        self.assertEqual(err.details["reason"], "draft_digest")
+
+        undo = self._apply("diagram-two", "undo", {}, output_dir=self.base / "out")
+        self.assertEqual(undo["revision_after"], 3)
+        restored = json.loads((self.project.assets / "figures.json").read_text(encoding="utf-8"))
+        second = next(item for item in restored["figures"] if item["id"] == "diagram-two")
+        self.assertEqual(second["asset"], replacement_asset)
+        self.assertEqual(second["fit"], "contain")
+        self.assertEqual(second["focus"], [0.5, 0.5])
+        self.assertNotIn("aspect", second)
+        self.assertEqual(second["source"]["attribution"], "Photo by Test")
+        self.assertEqual(second["source"]["license"], "CC0")
+        self.assertEqual(second["caption"], "竖版图注")
+        self.assertEqual(second["alt"], "竖版结构图")
+        first_final = figure_assets.show_figure(self.project, "diagram-one")["figure"]
+        self.assertEqual(first_final["asset"], "assets/diagram.png")
+
     def test_pagination_and_copy_verification_in_temp_copy(self) -> None:
         # A copy verification must not mutate the real project; use a fabricated after state.
         receipt = figure_assets.preview_action(

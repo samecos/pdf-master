@@ -22,6 +22,21 @@ For each figure, confirm and fix in one pass:
 5. **Vector where possible**: charts are SVG from `chart_svg.py`; a raster screenshot of a chart is a defect unless no data exists.
 6. **Formulas** render without error and the surrounding text defines the symbols.
 
+## Machine and Review Gates
+
+1. Verify every generated chart against its source data with the same chart parameters and a 1 px geometry tolerance:
+
+   ```bash
+   python3 "${SKILL_DIR}/scripts/chart_svg.py" "<project_path>" --type bar \
+     --data assets/charts/revenue.json --verify assets/charts/revenue.svg --json
+   ```
+
+   `chart_geometry_mismatch` blocks until the chart or the data is corrected; never edit the SVG geometry by hand to force a pass.
+2. Inspect sourced or replaceable placements with `pdf_project.py figures "<project_path>" --json`, then run `pdf_project.py match-figures "<project_path>" --json`. Matching is offline, returns candidates and reasons, and never writes `assets/figures.json`. An existing human lock remains authoritative.
+3. Without a vision response, an uncertain candidate stays `deferred` / `needs_review`; it is not auto-approved. Apply an accepted proposal or manual replacement only through `figure_assets.py`, with a vision `match` or explicit human confirmation.
+
+⛔ **BLOCKING — essential factual figures**: resolve identity, required details and usage rights before publication. If review is unavailable, request human review or use the intent's documented fallback; never substitute a plausible but unverified image.
+
 ## Receipt
 
-State the number of figures checked and any correction made. A figure that cannot pass stays in the document only with an explicit limitation in the caption or the text.
+State the number of figures checked, chart verification receipts, matching/review states and any correction made. A figure that cannot pass stays in the document only with an explicit limitation in the caption or the text.

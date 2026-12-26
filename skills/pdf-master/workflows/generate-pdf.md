@@ -87,10 +87,12 @@ For an interrupted run, resume with [`resume-execute`](./stages/resume-execute.m
 
 ### Step 7: Single-Command Verify, Bounded Check & Publish
 
-1. [`verify-figures`](./stages/verify-figures.md) when data charts or generated figures exist.
-2. `pdf_project.py quick-verify "<project_path>" --json` and the bounded check of [Quick Mode §4](./profiles/quick-generate.md#4-single-command-verify-bounded-check--publish).
-3. An explicit visual-review request → [`visual-review`](./stages/visual-review.md) before publish.
-4. `render_pdf.py "<project_path>" --publish-draft --json`.
+1. **B — figure meaning and placement**: [`verify-figures`](./stages/verify-figures.md) when data charts or generated figures exist, including `chart_svg.py --verify`. For sourced or replaceable images, inspect `pdf_project.py figures` and run `pdf_project.py match-figures`; preserve human locks and resolve required review states. Only `figure_assets.py` writes accepted bindings.
+2. Run `pdf_project.py quick-verify "<project_path>" --json` and the bounded check of [Quick Mode §4](./profiles/quick-generate.md#4-single-command-verify-bounded-check--publish).
+3. **C — requested replacement or crop**: apply a browser figure request once with `figure_assets.py request <request-id>`, or use the same tool's chat actions with a side-by-side comparison. It rebuilds and verifies the whole draft; stale `expected_revision` / `draft_digest` requests are rejected. Ordinary annotations still follow [`live-preview`](./stages/live-preview.md).
+4. An explicit visual-review request → [`visual-review`](./stages/visual-review.md) before publish. A host without vision records `status: "pending"` and supplies the page previews; it does not claim visual acceptance.
+5. **D — single verified deliverable**: `render_pdf.py "<project_path>" --publish-draft --json`. An `inputs_stale` or `inputs_unverified` refusal returns to Step 7.2.
+6. **D — reviewed delivery plan**: run `render_pdf.py "<project_path>" --plan delivery-plan.json --review --json` and show every watermark variant in `previews`. ⛔ **BLOCKING** — wait for the author's confirmation before running the same `--plan` without `--review`. `--deliver` without a plan selects the Quick default.
 
 ### Revision Round (Delivered Project)
 

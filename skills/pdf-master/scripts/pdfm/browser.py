@@ -112,10 +112,11 @@ def open_browser() -> Iterator[tuple[Any, BrowserSpec]]:
 
 
 @contextmanager
-def open_page(html_path: Path, print_media: bool = False) -> Iterator[tuple[Any, BrowserSpec]]:
+def open_page(html_path: Path, print_media: bool = False,
+              viewport: dict[str, int] | None = None) -> Iterator[tuple[Any, BrowserSpec]]:
     """Open a local HTML file in a fresh page; yields ``(page, spec)``."""
     with open_browser() as (browser, spec):
-        page = browser.new_page()
+        page = browser.new_page(viewport=viewport) if viewport is not None else browser.new_page()
         page.goto(Path(html_path).resolve().as_uri())
         page.wait_for_load_state("networkidle")
         page.evaluate("() => document.fonts.ready.then(() => true)")

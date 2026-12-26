@@ -120,7 +120,7 @@ Chromium, installed Chrome, installed Edge, any Chromium in the Playwright cache
 | [`skills/pdf-master/workflows/`](skills/pdf-master/workflows/) | Routing, Quick and Guided Mode, profiles, stages, failure recovery |
 | [`skills/pdf-master/references/`](skills/pdf-master/references/) | Roles, content contract, components, modes, styles, figures |
 | [`skills/pdf-master/scripts/README.md`](skills/pdf-master/scripts/README.md) | Every tool, its flags and receipts |
-| [Visuals and delivery — development brief](docs/visuals-and-delivery.md) | Proposed page design, image selection, manual replacement and export features, with acceptance tests |
+| [Visuals and delivery — implementation handoff](docs/visuals-and-delivery.md) | Implemented page design, image selection, manual replacement and export features, with acceptance criteria and a remediation register |
 | [`docs/`](docs/) | Positioning, technical design, capability mapping, getting started, FAQ, maintainer rules |
 | [`docs/zh/`](docs/zh/) | 中文同步文档 |
 
