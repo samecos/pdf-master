@@ -8,9 +8,12 @@ and JSON receipts are checked exactly as a harness would see them.
 
 from __future__ import annotations
 
+import hashlib
 import http.client
+import io
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -19,6 +22,7 @@ import threading
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from PIL import Image
 
@@ -632,6 +636,295 @@ class PageRenderUnitTests(unittest.TestCase):
             self.assertEqual(state_module.page_numbers(project), [1, 2, 10])
             html_text = page_module.render_page(state_module.collect_state(project))
             self.assertIn("Count Demo", html_text)
+
+
+def _png_bytes(size=(32, 24), color=(20, 120, 200), fmt="PNG") -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", size, color).save(buffer, format=fmt)
+    return buffer.getvalue()
+
+
+class FigureRoutesTests(unittest.TestCase):
+    """Exercise the figure endpoints of the preview server."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp = tempfile.TemporaryDirectory(prefix="pdfm-preview-figures-")
+        cls.project = make_project(Path(cls.tmp.name), "Figure Routes")
+        cls.upload_token = "upload-token-test-0123456789"
+        cls.httpd = server_module.make_server(
+            cls.project, port=0, token="shutdown-token", upload_token=cls.upload_token)
+        cls.port = cls.httpd.port
+        cls.thread = threading.Thread(
+            target=cls.httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+        )
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.thread.join(timeout=5)
+        cls.tmp.cleanup()
+
+    def tearDown(self) -> None:
+        intake = self.project.live_preview / "intake"
+        if intake.is_dir():
+            for item in intake.iterdir():
+                if item.is_file():
+                    item.unlink()
+            try:
+                intake.rmdir()
+            except OSError:
+                pass
+
+    def test_figures_state_and_preview_route(self) -> None:
+        status, _, data = http_request(self.port, "GET", "/api/figures")
+        self.assertEqual(status, 200)
+        body = parse_json(data)
+        self.assertIs(body["ok"], True)
+        self.assertEqual(set(body),
+                         {"ok", "figures", "draft_digest", "preview_dpi", "upload_token", "upload_limits"})
+        self.assertEqual(body["figures"], [])
+        self.assertEqual(body["draft_digest"],
+                         hashlib.sha256(self.project.draft_pdf.read_bytes()).hexdigest())
+        self.assertIsInstance(body["preview_dpi"], int)
+        self.assertGreater(body["preview_dpi"], 0)
+        self.assertEqual(body["upload_token"], self.upload_token)
+        self.assertEqual(set(body["upload_limits"]),
+                         {"max_bytes", "max_pixels", "max_side", "formats"})
+        self.assertEqual(body["upload_limits"]["formats"], ["PNG", "JPEG", "WEBP"])
+
+        status, _, _ = http_request(self.port, "GET", "/api/figures/preview/x.png")
+        self.assertEqual(status, 404)
+
+    def test_upload_guards_and_validation(self) -> None:
+        raw = _png_bytes()
+        status, _, data = http_request(
+            self.port, "POST", "/api/figures/upload", raw, headers={"Content-Type": "image/png"})
+        self.assertEqual(status, 403)
+        self.assertEqual(parse_json(data)["error"]["code"], "forbidden_upload_token")
+
+        status, _, data = http_request(
+            self.port, "POST", "/api/figures/upload", raw,
+            headers={"Content-Type": "image/png", "X-Upload-Token": "wrong-token"})
+        self.assertEqual(status, 403)
+        self.assertEqual(parse_json(data)["error"]["code"], "forbidden_upload_token")
+
+        status, _, data = http_request(
+            self.port, "POST", "/api/figures/upload", raw,
+            headers={"Content-Type": "image/png", "X-Upload-Token": self.upload_token,
+                     "Origin": "http://evil.example"})
+        self.assertEqual(status, 403)
+        self.assertEqual(parse_json(data)["error"]["code"], "forbidden_origin")
+
+        status, _, data = http_request(
+            self.port, "POST", "/api/figures/upload", raw,
+            headers={"Content-Type": "image/png", "X-Upload-Token": self.upload_token})
+        self.assertEqual(status, 200)
+        body = parse_json(data)
+        self.assertIs(body["ok"], True)
+        self.assertRegex(body["upload"], r"^upload-[0-9a-f]{16}\.png$")
+        self.assertEqual((body["width"], body["height"]), (32, 24))
+        self.assertEqual(body["format"], "PNG")
+        stored = self.project.live_preview / "intake" / body["upload"]
+        self.assertTrue(stored.is_file())
+        self.assertTrue(stored.read_bytes().startswith(b"\x89PNG"))
+
+        status, _, data = http_request(
+            self.port, "POST", "/api/figures/upload", b"",
+            headers={"Content-Type": "image/png", "X-Upload-Token": self.upload_token})
+        self.assertEqual(status, 400)
+        self.assertEqual(parse_json(data)["error"]["code"], "upload_invalid_image")
+
+        status, _, data = http_request(
+            self.port, "POST", "/api/figures/upload", b"not an image",
+            headers={"Content-Type": "image/png", "X-Upload-Token": self.upload_token})
+        self.assertEqual(status, 400)
+        self.assertEqual(parse_json(data)["error"]["code"], "figure_image_invalid")
+
+        status, _, data = http_request(
+            self.port, "POST", "/api/figures/upload", _png_bytes(fmt="BMP"),
+            headers={"Content-Type": "image/bmp", "X-Upload-Token": self.upload_token})
+        self.assertEqual(status, 400)
+        self.assertEqual(parse_json(data)["error"]["code"], "figure_image_unsupported")
+
+        # A body above the upload limit is rejected before parsing.
+        with mock.patch.object(server_module, "MAX_UPLOAD_BYTES", 64):
+            status, _, data = http_request(
+                self.port, "POST", "/api/figures/upload", raw,
+                headers={"Content-Type": "image/png", "X-Upload-Token": self.upload_token})
+        self.assertEqual(status, 413)
+        self.assertEqual(parse_json(data)["error"]["code"], "upload_too_large")
+
+        # Only the valid upload was stored; its id can be referenced by a request.
+        stored_names = sorted(item.name for item in (self.project.live_preview / "intake").iterdir())
+        self.assertEqual(len(stored_names), 1)
+        self.assertEqual(stored_names[0], body["upload"])
+
+    def test_figure_request_round_trip(self) -> None:
+        annotations = store.annotations_path(self.project)
+        if annotations.exists():
+            annotations.unlink()
+        status, _, data = http_request(
+            self.port, "POST", "/api/figures/upload", _png_bytes(),
+            headers={"Content-Type": "image/png", "X-Upload-Token": self.upload_token})
+        self.assertEqual(status, 200)
+        upload = parse_json(data)["upload"]
+        status, _, data = http_request(self.port, "POST", "/api/annotations", {
+            "page": 1, "section": "sec-01", "kind": "figure",
+            "note": "replace figure",
+        })
+        # A plain figure-kind note without figure fields stays an ordinary note.
+        self.assertEqual(status, 200)
+        self.assertNotIn("request_id", parse_json(data))
+        status, _, data = http_request(self.port, "GET", "/api/state")
+        body = parse_json(data)
+        self.assertEqual(set(body), {"ok", "project", "pages", "sections", "pending", "has_draft"})
+        self.assertEqual([item["note"] for item in body["pending"]], ["replace figure"])
+        self.assertEqual(set(body["pending"][0]), {"id", "page", "section", "kind", "note", "ts"})
+
+        # The fake project has no buildable figures, so a figure request is rejected.
+        status, _, data = http_request(self.port, "GET", "/api/figures")
+        digest = parse_json(data)["draft_digest"]
+        status, _, data = http_request(self.port, "POST", "/api/annotations", {
+            "page": 1, "section": "sec-01", "kind": "figure", "note": "",
+            "action": "replace", "figure_id": "decor-photo", "expected_revision": 0,
+            "draft_digest": digest, "upload": upload, "fit": "cover",
+            "focus": [0.25, 0.75], "aspect": "3:2",
+        })
+        self.assertEqual(status, 400)
+        error = parse_json(data)["error"]
+        self.assertEqual(error["code"], "invalid_figure")
+        self.assertIn("decor-photo", json.dumps(error, ensure_ascii=False))
+
+
+class FigureRequestValidationTests(unittest.TestCase):
+    """Pure validation checks for figure requests posted from the preview page."""
+
+    FIGURES = [
+        {"id": "diagram-one", "revision": 0, "section": "sec-10"},
+        {"id": "decor-photo", "revision": 2, "section": "sec-20"},
+    ]
+
+    def validate(self, **overrides: Any):
+        payload: dict[str, Any] = {
+            "page": 1, "section": "sec-20", "kind": "figure", "note": "",
+            "action": "replace", "figure_id": "decor-photo",
+            "upload": "upload-0123456789abcdef.png",
+        }
+        payload.update(overrides)
+        return server_module.validate_annotation(
+            payload, 3, [], figures=self.FIGURES, draft_digest="digest-abc",
+            upload_lookup=lambda name: name == "upload-0123456789abcdef.png",
+        )
+
+    def test_defaults_and_options(self) -> None:
+        fields, problem = self.validate()
+        self.assertIsNone(problem)
+        assert fields is not None
+        self.assertEqual(fields["page"], 1)
+        self.assertEqual(fields["section"], "sec-20")
+        self.assertEqual(fields["kind"], "figure")
+        self.assertEqual(fields["note"], "replace decor-photo")
+        self.assertEqual(fields["action"], "replace")
+        self.assertEqual(fields["figure_id"], "decor-photo")
+        self.assertEqual(fields["expected_revision"], 2)
+        self.assertEqual(fields["draft_digest"], "digest-abc")
+        self.assertRegex(fields["request_id"], r"^req-[0-9a-f]{16}$")
+        self.assertEqual(fields["upload"], "upload-0123456789abcdef.png")
+
+        fields, problem = self.validate(
+            request_id="req-custom-01", expected_revision=0, draft_digest="my-digest",
+            fit="cover", focus="0.25, 0.75", aspect="3:2",
+            caption=" 标题 ", alt=" alt ", attribution=" Photo ", license=" CC0 ",
+            note="  custom  ",
+        )
+        self.assertIsNone(problem)
+        assert fields is not None
+        self.assertEqual(fields["request_id"], "req-custom-01")
+        self.assertEqual(fields["expected_revision"], 0)
+        self.assertEqual(fields["draft_digest"], "my-digest")
+        self.assertEqual(fields["fit"], "cover")
+        self.assertEqual(fields["focus"], [0.25, 0.75])
+        self.assertEqual(fields["aspect"], "3:2")
+        self.assertEqual((fields["caption"], fields["alt"], fields["attribution"], fields["license"]),
+                         ("标题", "alt", "Photo", "CC0"))
+        self.assertEqual(fields["note"], "custom")
+
+        for action in ("crop", "lock", "unlock", "undo"):
+            overrides: dict[str, Any] = {"action": action}
+            if action == "crop":
+                overrides.update({"fit": "cover", "aspect": "1:1"})
+            fields, problem = self.validate(**overrides)
+            self.assertIsNone(problem, action)
+            assert fields is not None
+            self.assertEqual(fields["action"], action)
+            if action != "replace":
+                self.assertNotIn("upload", fields)
+
+        fields, problem = self.validate(
+            action="candidate", candidate="decor-photo-candidate-1",
+            upload=None, fit="contain")
+        self.assertIsNone(problem)
+        assert fields is not None
+        self.assertEqual(fields["candidate"], "decor-photo-candidate-1")
+        self.assertNotIn("upload", fields)
+
+    def test_invalid_figure_requests(self) -> None:
+        cases = [
+            ({"action": "explode"}, "invalid_figure_action"),
+            ({"action": None}, "invalid_figure_action"),
+            ({"figure_id": "no-such-figure"}, "invalid_figure"),
+            ({"figure_id": "Bad_ID"}, "invalid_figure"),
+            ({"expected_revision": -1}, "invalid_figure_revision"),
+            ({"expected_revision": True}, "invalid_figure_revision"),
+            ({"expected_revision": "2"}, "invalid_figure_revision"),
+            ({"draft_digest": "has space"}, "invalid_draft_digest"),
+            ({"draft_digest": "x" * 129}, "invalid_draft_digest"),
+            ({"request_id": "bad id"}, "invalid_request_id"),
+            ({"request_id": "x"}, "invalid_request_id"),
+            ({"file": "C:/Users/secret.png"}, "invalid_upload"),
+            ({"path": "assets/photo.png"}, "invalid_upload"),
+            ({"upload": "photo.png"}, "invalid_upload"),
+            ({"upload": "upload-0000000000000000.png"}, "invalid_upload"),
+            ({"action": "candidate", "candidate": "../escape"}, "invalid_candidate"),
+            ({"fit": "stretch"}, "invalid_fit"),
+            ({"focus": "0.5"}, "invalid_focus"),
+            ({"focus": [1.5, 0.5]}, "invalid_focus"),
+            ({"focus": [True, 0.5]}, "invalid_focus"),
+            ({"aspect": "zero"}, "invalid_aspect"),
+            ({"caption": "x" * 1001}, "invalid_figure_field"),
+            ({"alt": 5}, "invalid_figure_field"),
+            ({"attribution": ["a"]}, "invalid_figure_field"),
+            ({"license": "x" * 1001}, "invalid_figure_field"),
+            ({"note": "x" * 2001}, "invalid_note"),
+        ]
+        for overrides, code in cases:
+            with self.subTest(overrides=overrides):
+                _fields, problem = self.validate(**overrides)
+                self.assertIsNotNone(problem)
+                assert problem is not None
+                self.assertEqual(problem["error"]["code"], code)
+
+        # Figure fields on a non-figure kind are rejected.
+        payload = {"page": 1, "section": "sec-20", "kind": "wording", "note": "x",
+                   "action": "lock", "figure_id": "decor-photo"}
+        _fields, problem = server_module.validate_annotation(
+            payload, 3, [], figures=self.FIGURES, draft_digest="digest-abc")
+        self.assertIsNotNone(problem)
+        assert problem is not None
+        self.assertEqual(problem["error"]["code"], "invalid_figure_request")
+
+        # Without a figures list the id regex is the only check; unknown ids pass validation.
+        fields, problem = server_module.validate_annotation(
+            {"page": 1, "section": None, "kind": "figure", "note": "",
+             "action": "lock", "figure_id": "unknown-figure"},
+            0, [], figures=None, draft_digest="digest-abc")
+        self.assertIsNone(problem)
+        assert fields is not None
+        self.assertEqual(fields["figure_id"], "unknown-figure")
+        self.assertEqual(fields["expected_revision"], 0)
 
 
 if __name__ == "__main__":

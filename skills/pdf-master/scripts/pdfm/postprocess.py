@@ -226,22 +226,71 @@ def _draw_running_chrome(
     return {"font": used_family, "font_file": str(font_file) if font_file else "helv", "pages": drawn_pages}
 
 
-def _draw_watermark(doc: Any, text: str, theme_dir: Path) -> None:
+def _watermark_font(text: str, theme_dir: Path) -> tuple[Any, Path | None]:
+    """Return a text font that can draw the watermark, preferring static CJK families."""
     import fitz
 
-    font_file = resolve_font_file("DengXian", theme_dir) or resolve_font_file("Microsoft YaHei", theme_dir)
+    tried: list[str] = []
+    for family in ["DengXian", "Microsoft YaHei", *FALLBACK_FAMILIES]:
+        if family in tried:
+            continue
+        tried.append(family)
+        path = resolve_font_file(family, theme_dir)
+        if path is not None:
+            try:
+                return fitz.Font(fontfile=str(path)), path
+            except Exception:  # noqa: BLE001 - unreadable font file, try the next family
+                continue
+    if _needs_unicode(text):
+        fail(
+            "watermark_font_missing",
+            "No static font file was found for a Chinese watermark.",
+            hint="Install DengXian or Microsoft YaHei, place a static font in theme/fonts/, or use an ASCII watermark.",
+        )
+    return fitz.Font("helv"), None
+
+
+def _draw_watermark(doc: Any, text: str, theme_dir: Path, *, angle: float = 45.0,
+                    size: float = 64.0, opacity: float = 0.14,
+                    color: tuple[float, float, float] = (0.72, 0.12, 0.12)) -> dict[str, Any]:
+    """Stamp one centred, rotated watermark on every page.
+
+    ``Page.insert_text(rotate=...)`` only accepts multiples of 90 in PyMuPDF,
+    so the text is drawn with a TextWriter and rotated through a morph matrix,
+    which accepts any angle (the same approach as ``pdf_edit.py watermark``).
+    """
+    import fitz
+
+    font, font_file = _watermark_font(text, theme_dir)
+    stamped = 0
+    fitted = size
     for page in doc:
         page.wrap_contents()
         rect = page.rect
-        if font_file:
-            page.insert_font(fontname="pdfm-wm", fontfile=str(font_file))
-            fontname = "pdfm-wm"
-        else:
-            fontname = "helv"
-        page.insert_text(
-            (rect.width * 0.18, rect.height * 0.62), text, fontsize=64, fontname=fontname,
-            rotate=45, fill_opacity=0.14, color=(0.72, 0.12, 0.12),
-        )
+        if rect.width <= 0 or rect.height <= 0:
+            continue
+        effective = size
+        width = font.text_length(text, fontsize=effective)
+        max_width = rect.width * 1.15
+        if width > max_width > 0:
+            effective *= max_width / width
+            width = font.text_length(text, fontsize=effective)
+        fitted = min(fitted, effective)
+        cx, cy = rect.width / 2.0, rect.height / 2.0
+        writer = fitz.TextWriter(rect)
+        writer.append(fitz.Point(cx - width / 2.0, cy + effective * 0.35), text,
+                      font=font, fontsize=effective)
+        writer.write_text(page, color=color, opacity=opacity,
+                          morph=(fitz.Point(cx, cy), fitz.Matrix(float(angle))))
+        stamped += 1
+    return {
+        "angle": float(angle),
+        "size": float(size),
+        "fitted_size": round(fitted, 2),
+        "opacity": float(opacity),
+        "pages": stamped,
+        "font": font_file.name if font_file else "helv",
+    }
 
 
 def finalize(
@@ -288,8 +337,8 @@ def finalize(
             receipt["lang_error"] = str(exc)[:120]
         receipt["chrome"] = _draw_running_chrome(doc, ranges, tokens, document, labels, theme_dir)
         if watermark:
-            _draw_watermark(doc, watermark, theme_dir)
             receipt["watermark"] = watermark
+            receipt["watermark_detail"] = _draw_watermark(doc, watermark, theme_dir)
         try:
             doc.subset_fonts()
             receipt["fonts_subset"] = True

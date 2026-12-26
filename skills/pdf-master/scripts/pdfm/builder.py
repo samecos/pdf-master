@@ -24,12 +24,15 @@ from typing import Any
 import lxml.html
 from jinja2 import Environment, StrictUndefined
 
-from . import frontmatter, markdown, pagemap, theme as theme_module, tokens as tokens_module, vocabulary
+from . import figures as figures_module, frontmatter, markdown, pagemap, theme as theme_module, \
+    tokens as tokens_module, vocabulary
 from .errors import fail
-from .paths import posix
-from .project import Project
+from .paths import CSS_DIR, PACKAGE_DIR, posix
+from .project import PROJECT_FILE, Project
 
 MANIFEST_SCHEMA = "pdf-master-manifest/1"
+INPUT_SCHEMA = "pdf-master-inputs/1"
+FIGURES_FILE = "figures.json"
 CONTENT_SUFFIXES = (".md", ".html")
 PREFIX_RE = re.compile(r"^(\d{1,4})(?=[-_.\s]|$)")
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
@@ -38,6 +41,7 @@ CAPTION_RE = re.compile(r"^(图|表|Figure|Fig\.|Table)\s*(\d+)", re.I)
 TODO_RE = re.compile(r"<!--\s*pdfm:todo\b(.*?)-->", re.S | re.I)
 SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 WINDOWS_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
+CSS_URL_RE = re.compile(r"url\(\s*['\"]?([^'\")]+)['\"]?\s*\)", re.I)
 CN_DIGITS = "零一二三四五六七八九"
 
 
@@ -240,7 +244,166 @@ def _render_html_section(body: str, section_id: str, source: str) -> markdown.Re
     return result
 
 
-def _parse_sections(project: Project, tokens: dict[str, Any]) -> tuple[list[Section], list[dict[str, Any]]]:
+def _include_partial(project: Project, reference: str, source: str, partials: list[Path] | None) -> str:
+    """Read one included partial and remember the file it resolved to."""
+    path = markdown.resolve_partial(project.content, reference, source)
+    if partials is not None and path not in partials:
+        partials.append(path)
+    return path.read_text(encoding="utf-8")
+
+
+def _element_text(element: Any) -> str:
+    return re.sub(r"\s+", " ", "".join(element.itertext())).strip()
+
+
+def _figure_claim(figure: Any) -> str:
+    """Return the nearest surrounding claim text (previous sibling, else following, else parent)."""
+    for sibling in figure.itersiblings(preceding=True):
+        text = _element_text(sibling)
+        if text:
+            return text[:400]
+    for sibling in figure.itersiblings():
+        text = _element_text(sibling)
+        if text:
+            return text[:400]
+    parent = figure.getparent()
+    if parent is not None:
+        for sibling in parent.itersiblings(preceding=True):
+            text = _element_text(sibling)
+            if text:
+                return text[:400]
+    return ""
+
+
+def _svg_aspect(svg: Any) -> float | None:
+    view_box = (svg.get("viewBox") or svg.get("viewbox") or "").strip()
+    parts = re.split(r"[\s,]+", view_box)
+    if len(parts) == 4:
+        try:
+            width, height = float(parts[2]), float(parts[3])
+        except ValueError:
+            return None
+        if width > 0 and height > 0:
+            return round(width / height, 6)
+    return None
+
+
+def _resolve_figures(
+    html: str,
+    section_id: str,
+    project: Project,
+    bindings: dict[str, dict[str, Any]],
+    seen_ids: set[str],
+    issues: list[dict[str, Any]],
+    figure_records: list[dict[str, Any]],
+) -> str:
+    """Assign stable ids, apply binding overrides and record each figure placement."""
+    container = markdown.parse_fragment(html)
+    figures = list(container.iter("figure"))
+    for ordinal, figure in enumerate(figures, start=1):
+        explicit = figure.get("data-figure-id")
+        figure_id = figures_module.stable_figure_id(section_id, ordinal, explicit)
+        if figure_id in seen_ids:
+            fail("duplicate_figure_id", f"{section_id}: figure id '{figure_id}' is already used.",
+                 hint="Give each figure a unique 'data-figure-id' or remove the duplicate attribute.")
+        seen_ids.add(figure_id)
+        imgs = list(figure.iter("img"))
+        img = imgs[0] if imgs else None
+        svg = figure.find(".//svg")
+        src = (img.get("src") or "").strip() if img is not None else ""
+        alt = (img.get("alt") or "") if img is not None else ""
+        figcaption = figure.find("figcaption")
+        caption = _element_text(figcaption) if figcaption is not None else ""
+        claim = _figure_claim(figure)
+        css_class = (figure.get("class") or "").split()
+        svg_is_chart = svg is not None and (bool(svg.get("data-chart")) or
+                                            "chart-svg" in (svg.get("class") or "").split())
+        intent_hint = "data" if ("chart" in css_class or svg_is_chart) else "factual"
+        aspect: float | None = None
+        if src:
+            reference = _project_reference(src)
+            if reference is not None:
+                aspect = figures_module.asset_aspect(project.root / reference)
+        if aspect is None and svg is not None:
+            aspect = _svg_aspect(svg)
+        binding = bindings.get(figure_id)
+        binding_note = figures_module.binding_summary(binding) if binding else None
+        if binding:
+            asset_rel = binding.get("asset")
+            if isinstance(asset_rel, str) and asset_rel:
+                target = figures_module.safe_project_path(project, asset_rel)
+                if target is not None:
+                    if not target.is_file():
+                        issues.append({
+                            "code": "figure_asset_missing",
+                            "severity": "error" if binding.get("locked") else "warning",
+                            "message": f"Figure '{figure_id}' bound asset '{asset_rel}' does not exist.",
+                            "figure": figure_id,
+                            "hint": "Restore the file or run the asset command to choose a replacement.",
+                        })
+                    elif img is None:
+                        replacement = lxml.html.Element("img")
+                        replacement.set("src", asset_rel)
+                        replacement.set("alt", alt)
+                        if svg is not None and svg.getparent() is not None:
+                            svg.getparent().replace(svg, replacement)
+                        else:
+                            figure.insert(0, replacement)
+                        img = replacement
+                    else:
+                        img.set("src", asset_rel)
+            if img is not None and binding.get("alt") is not None and str(binding.get("alt")).strip():
+                img.set("alt", str(binding["alt"]))
+            if binding.get("caption") is not None and str(binding.get("caption")).strip():
+                caption = str(binding["caption"])
+                if figcaption is None:
+                    figcaption = lxml.html.Element("figcaption")
+                    figcaption.text = caption
+                    figure.append(figcaption)
+                else:
+                    for child in list(figcaption):
+                        figcaption.remove(child)
+                    figcaption.text = caption
+            figure.set("data-pdfm-figure-revision", str(binding.get("revision")))
+            if binding.get("locked"):
+                figure.set("data-pdfm-figure-locked", "1")
+            if binding.get("fit"):
+                figure.set("data-pdfm-figure-fit", str(binding["fit"]))
+            focus_text = figures_module.format_focus(binding.get("focus"))
+            if focus_text:
+                figure.set("data-pdfm-figure-focus", focus_text)
+        figure.set("data-pdfm-figure", figure_id)
+        final_imgs = list(figure.iter("img"))
+        final_img = final_imgs[0] if final_imgs else None
+        final_src = (final_img.get("src") or "").strip() if final_img is not None else None
+        final_alt = (final_img.get("alt") or "") if final_img is not None else ""
+        still_svg = figure.find(".//svg") is not None
+        context = {"id": figure_id, "caption": caption, "alt": final_alt, "claim": claim,
+                   "aspect_ratio": aspect, "intent_hint": intent_hint}
+        plan = figures_module.build_plan(context, binding)
+        figure_records.append({
+            "id": figure_id,
+            "section": section_id,
+            "ordinal": ordinal,
+            "kind": "image" if final_img is not None else ("svg" if still_svg else "other"),
+            "asset": final_src if final_src else None,
+            "alt": final_alt,
+            "caption": caption,
+            "intent": plan["intent"],
+            "required": plan["essential"],
+            "purpose": plan.get("purpose") or "",
+            "plan": plan,
+            "binding": binding_note,
+            "page": None,
+            "bounds": None,
+        })
+    return markdown.serialize(container)
+
+
+def _parse_sections(project: Project, tokens: dict[str, Any],
+                    partials: list[Path] | None = None,
+                    figure_records: list[dict[str, Any]] | None = None) -> tuple[list[Section], list[dict[str, Any]]]:
+    """Parse every section file; ``partials`` collects the partials that were actually included."""
     files = discover(project.content)
     if not files:
         fail("no_content", f"No .md or .html section files in {project.content}.",
@@ -250,6 +413,10 @@ def _parse_sections(project: Project, tokens: dict[str, Any]) -> tuple[list[Sect
     sections: list[Section] = []
     issues: list[dict[str, Any]] = []
     seen: set[str] = set()
+    seen_figure_ids: set[str] = set()
+    bindings = figures_module.load_bindings(project)
+    if figure_records is None:
+        figure_records = []
     chapter_index = appendix_index = figure_no = table_no = 0
 
     for index, path in enumerate(files, start=1):
@@ -275,7 +442,7 @@ def _parse_sections(project: Project, tokens: dict[str, Any]) -> tuple[list[Sect
                      hint="Add frontmatter 'title:' or a first '# Title' line.")
             rendered = markdown.render(
                 body, sid,
-                include=lambda ref, _rel=rel: markdown.read_partial(project.content, ref, _rel),
+                include=lambda ref, _rel=rel: _include_partial(project, ref, _rel, partials),
                 source=rel,
             )
         else:
@@ -300,10 +467,18 @@ def _parse_sections(project: Project, tokens: dict[str, Any]) -> tuple[list[Sect
         else:
             number = str(spec)
 
+        # Bindings resolve before numbering so a bound caption keeps its running figure number.
+        body_html = _resolve_figures(rendered.html, sid, project, bindings, seen_figure_ids, issues, figure_records)
         body_html, figure_no, table_no = _number_captions(
-            rendered.html, prefix_figure, prefix_table, figure_no, table_no
+            body_html, prefix_figure, prefix_table, figure_no, table_no
         )
         issues.extend(vocabulary.validate_html(body_html, section=sid))
+        resolved = markdown.parse_fragment(body_html)
+        image_refs = [image.get("src") or "" for image in resolved.iter("img")]
+        captions = [_element_text(figure.find("figcaption")) if figure.find("figcaption") is not None else ""
+                    for figure in resolved.iter("figure")]
+        for record, text in zip(figure_records[-len(captions):] if captions else [], captions):
+            record["caption"] = text
         body_html = _rewrite_paths(body_html, rel)
         container = markdown.parse_fragment(body_html)
 
@@ -327,7 +502,7 @@ def _parse_sections(project: Project, tokens: dict[str, Any]) -> tuple[list[Sect
             chars=len(re.sub(r"\s+", "", _visible_text(body_html))),
             figures=len(container.findall(".//figure")),
             tables=len(container.findall(".//table")),
-            images=rendered.images,
+            images=image_refs,
             external_links=rendered.external_links,
             internal_links=rendered.internal_links,
         ))
@@ -413,14 +588,175 @@ def _inline_assets(html: str, project: Project) -> str:
     return lxml.html.tostring(root, encoding="unicode", doctype="<!doctype html>")
 
 
+def file_digest(path: Path) -> str:
+    """Return the SHA-256 of a file's bytes."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _canonical_digest(value: Any) -> str:
+    """Return the SHA-256 of a value's canonical JSON form."""
+    payload = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def source_digest(files: list[dict[str, Any]]) -> str:
+    """Return the shared source digest of a canonical input file list."""
+    payload = json.dumps({"schema": INPUT_SCHEMA, "files": files}, sort_keys=True, ensure_ascii=False,
+                         separators=(",", ":")).encode("utf-8")
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
+def theme_digest(project: Project) -> str:
+    """Return the digest of the effective token set (defaults merged, derived values filled)."""
+    return _canonical_digest(tokens_module.load(project.theme))
+
+
+def metadata_digest(project: Project) -> str:
+    """Return the digest of the project settings that reach the rendered document."""
+    return _canonical_digest({
+        "name": project.name,
+        "document": project.document,
+        "assets": project.data.get("assets") or {},
+    })
+
+
+def _input_label(project: Project, path: Path) -> str:
+    """Return a stable label: project-relative for project files, ``pdfm/``-relative for package files."""
+    resolved = path.resolve()
+    for base, prefix in ((project.root.resolve(), ""), (PACKAGE_DIR, "pdfm/")):
+        try:
+            return prefix + posix(resolved.relative_to(base))
+        except ValueError:
+            continue
+    return posix(path)
+
+
+def _project_reference(value: str) -> str | None:
+    """Return the project-relative path of a local asset reference, or ``None`` for anything else."""
+    value = value.split("#", 1)[0].split("?", 1)[0].strip()
+    if not value or value.startswith(("data:", "#", "/", "\\")):
+        return None
+    if SCHEME_RE.match(value) or WINDOWS_ABS_RE.match(value):
+        return None
+    normalized = posixpath.normpath(value.replace("\\", "/"))
+    if normalized.startswith("../"):
+        normalized = normalized[3:]  # the build-relative form emitted by _rewrite_paths
+    if normalized in ("", ".", "..") or normalized.startswith("../"):
+        return None
+    return normalized
+
+
+def _asset_references(html: str) -> list[str]:
+    """Return project-relative paths of the local files the composed document references."""
+    root = lxml.html.fromstring(html)
+    references: list[str] = []
+    for image in root.iter("img"):
+        reference = _project_reference(image.get("src") or "")
+        if reference is not None:
+            references.append(reference)
+    return references
+
+
+def _inputs_record(project: Project, tokens: dict[str, Any], sections: list[Section], html: str,
+                   shells: list[Path], partials: list[Path]) -> dict[str, Any]:
+    """Return the canonical record of every input this build resolved, with content digests.
+
+    Only stable relative paths, file contents and canonical settings enter the
+    record. Timestamps, previews, logs, unselected candidates and credentials
+    are not inputs.
+    """
+    entries: dict[tuple[str, str], str | None] = {}
+
+    def add(kind: str, label: str, digest: str | None) -> None:
+        entries.setdefault((kind, label), digest)
+
+    def add_file(kind: str, path: Path) -> None:
+        add(kind, _input_label(project, path), file_digest(path) if path.is_file() else None)
+
+    for section in sections:
+        add_file("content", project.root / section.file)
+    for path in partials:
+        add_file("partial", path)
+    add("theme", f"theme/{tokens_module.THEME_FILE}", _canonical_digest(tokens))
+    for name in theme_module.BASE_LAYERS:
+        add_file("style", CSS_DIR / name)
+    for name in theme_module.THEME_LAYERS:
+        path = project.theme / name
+        if not path.is_file():
+            continue
+        add_file("style", path)
+        for raw in CSS_URL_RE.findall(path.read_text(encoding="utf-8")):
+            reference = _project_reference(raw)
+            if reference is not None:
+                add_file("font" if reference.startswith("theme/fonts/") else "asset", project.root / reference)
+    for shell in shells:
+        add_file("shell", shell)
+    fonts = theme_module.fonts_dir(project.theme)
+    if fonts.is_dir():
+        for path in sorted(fonts.rglob("*")):
+            if path.is_file():
+                add_file("font", path)
+    for reference in _asset_references(html):
+        add_file("asset", project.root / reference)
+    bindings = project.assets / FIGURES_FILE
+    if bindings.is_file():
+        add_file("bindings", bindings)
+    add("metadata", PROJECT_FILE, metadata_digest(project))
+    files = [{"kind": kind, "path": path, "sha256": digest} for (kind, path), digest in sorted(entries.items())]
+    return {"schema": INPUT_SCHEMA, "source": source_digest(files), "files": files}
+
+
+def resolve_inputs(project: Project) -> dict[str, Any]:
+    """Enumerate the inputs a build of ``project`` would resolve, without writing anything.
+
+    The same record backs the build manifest and the read-only comparison a
+    publication makes against the verified revision.
+    """
+    return build(project, write=False)["inputs"]
+
+
+def _geometry_of_last_render(project: Project, source: str) -> dict[str, dict[str, Any]]:
+    """Return the measured figure geometry of the last render when it still describes this revision.
+
+    A read-only build carries no table-of-contents page numbers, so its HTML
+    digest never equals the digest of the rendered document. When the manifest
+    on disk was built from the same inputs, its measured pages still describe
+    the current content and are reused.
+    """
+    path = project.manifest_path
+    if not path.is_file():
+        return {}
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(manifest, dict):
+        return {}
+    build = manifest.get("build")
+    recorded = manifest.get("inputs")
+    if not isinstance(build, dict) or not isinstance(recorded, dict):
+        return {}
+    if recorded.get("source") != source or not build.get("html_sha256"):
+        return {}
+    return figures_module.load_geometry(project, str(build["html_sha256"]))
+
+
 def build(
     project: Project,
     page_map: dict[str, int] | None = None,
     page_count: int | None = None,
     standalone: bool = False,
     probe: bool = False,
+    write: bool = True,
 ) -> dict[str, Any]:
     """Build ``build/document.html`` and ``build/manifest.json``.
+
+    With ``write=False`` nothing is written and only the resolved inputs are
+    returned, so a caller can compare a project with a verified record.
 
     With ``probe=True`` the builder also writes ``build/document.map.html``:
     the same document plus a trailing probe section whose links point at every
@@ -428,7 +764,9 @@ def build(
     which is how the render pipeline resolves the page map.
     """
     tokens = tokens_module.load(project.theme)
-    sections, issues = _parse_sections(project, tokens)
+    partials: list[Path] = []
+    figure_records: list[dict[str, Any]] = []
+    sections, issues = _parse_sections(project, tokens, partials, figure_records)
     headings = _headings(sections)
     toc_entries = _toc_entries(sections)
 
@@ -447,11 +785,13 @@ def build(
                            if str(document.get(key) or "").strip())
     assets = dict(project.data.get("assets") or {})
     rendered: list[str] = []
+    shells: list[Path] = []
     for section in sections:
         body = section.body
         if TOC_PLACEHOLDER_RE.search(body):
             body = TOC_PLACEHOLDER_RE.sub(lambda _m: toc_html, body)
         shell = theme_module.shell_path(project.theme, section.role)
+        shells.append(shell)
         try:
             template = env.from_string(shell.read_text(encoding="utf-8"))
         except Exception as exc:  # noqa: BLE001 - Jinja syntax errors
@@ -471,6 +811,9 @@ def build(
     css_parts = [f"/* page */\n{tokens_module.page_css(tokens)}",
                  f"/* tokens */\n{tokens_module.css_variables(tokens)}"]
     css_parts.extend(f"/* layer: {name} */\n{text}" for name, text in theme_module.css_layers(project.theme))
+    figure_css = figures_module.binding_css(figures_module.load_bindings(project))
+    if figure_css:
+        css_parts.append(f"/* figures: generated from assets/{figures_module.FIGURES_FILE} */\n{figure_css}")
     style = "\n".join(css_parts)
     title = str(document.get("title") or project.name)
     language = str(document.get("language") or "zh-CN")
@@ -480,8 +823,21 @@ def build(
         f"<title>{escape(title)}</title>\n<style>\n{style}\n</style>\n</head>\n<body>\n"
         f'<main class="document" data-pdfm-document="1">\n' + "\n".join(rendered) + "\n</main>\n</body>\n</html>\n"
     )
+    inputs = _inputs_record(project, tokens, sections, html, shells, partials)
     if standalone:
         html = _inline_assets(html, project)
+    html_sha = hashlib.sha256(html.encode("utf-8")).hexdigest()
+    geometry = figures_module.load_geometry(project, html_sha)
+    if not geometry and page_map is None:
+        geometry = _geometry_of_last_render(project, inputs["source"])
+    for figure in figure_records:
+        measured = geometry.get(figure["id"]) or {}
+        figure["page"] = measured.get("page")
+        figure["bounds"] = measured.get("bounds")
+
+    if not write:
+        return {"schema": MANIFEST_SCHEMA, "inputs": inputs, "figures": figure_records,
+                "content_issues": issues}
 
     project.build.mkdir(parents=True, exist_ok=True)
     project.document_html.write_text(html, encoding="utf-8")
@@ -508,7 +864,9 @@ def build(
             "margin": tokens["page"]["margin"],
         },
         "tokens_digest": tokens_module.digest(tokens),
+        "inputs": inputs,
         "sections": [s.record() for s in sections],
+        "figures": figure_records,
         "headings": headings,
         "toc": toc_entries,
         "toc_page_numbers": bool(page_map),
@@ -526,7 +884,7 @@ def build(
                   **({"map_document": project.rel(project.build / "document.map.html")} if probe else {})},
         "build": {"generated": datetime.now().astimezone().isoformat(timespec="seconds"),
                   "standalone": standalone,
-                  "html_sha256": hashlib.sha256(html.encode("utf-8")).hexdigest()},
+                  "html_sha256": html_sha},
     }
     project.manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return manifest

@@ -3,6 +3,7 @@
     {% if assets.logo %}<img class="cover-logo" src="{{ assets.logo }}" alt="">{% endif %}
     {% if kicker %}<p class="cover-kicker">{{ kicker|e }}</p>{% endif %}
   </div>
+  {% if assets.cover_image %}<figure class="cover-figure"><img class="cover-image" src="{{ assets.cover_image }}" alt="{{ assets.cover_alt|e }}"></figure>{% endif %}
   <div class="cover-bottom">
     <div class="cover-rule"></div>
     <h1 class="section-title cover-title" id="{{ id }}">{{ title|e }}</h1>

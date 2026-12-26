@@ -39,6 +39,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import sys
 import unicodedata
 from dataclasses import dataclass
@@ -51,7 +52,8 @@ from lxml import etree  # noqa: E402
 
 from pdfm import cli, tokens as tokens_module  # noqa: E402
 from pdfm.console import emit  # noqa: E402
-from pdfm.errors import fail  # noqa: E402
+from pdfm.errors import EXIT_CHECK_FAILED, fail  # noqa: E402
+from pdfm.paths import posix  # noqa: E402
 from pdfm.project import Project, load, slugify  # noqa: E402
 
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -1089,6 +1091,526 @@ def _resolve_out(project: Project, out: str | None, default_rel: Path) -> Path:
     return resolved
 
 
+# -- geometry verification ----------------------------------------------------
+
+def _local(element: Any) -> str:
+    if not isinstance(element.tag, str):
+        return ""
+    return etree.QName(element).localname
+
+
+def _parse_svg(source: Any) -> etree._Element:
+    if isinstance(source, etree._Element):
+        return source
+    if isinstance(source, Path):
+        text = source.read_text(encoding="utf-8")
+    elif isinstance(source, str):
+        stripped = source.strip()
+        if stripped.startswith("<"):
+            text = stripped
+        else:
+            path = Path(source)
+            if not path.is_file():
+                fail("chart_verify_missing", f"SVG file does not exist: {source}")
+            text = path.read_text(encoding="utf-8")
+    else:
+        fail("chart_verify_invalid", "verify_geometry expects an SVG path, XML string or element.")
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+    try:
+        return etree.fromstring(text.encode("utf-8"), parser)
+    except Exception as exc:  # noqa: BLE001
+        fail("chart_verify_invalid", f"SVG cannot be parsed: {exc}")
+
+
+def _by_id(root: etree._Element, ident: str) -> etree._Element | None:
+    for element in root.iter():
+        if isinstance(element.tag, str) and element.get("id") == ident:
+            return element
+    return None
+
+
+def _rects(group: Any) -> list[dict[str, float]]:
+    rects: list[dict[str, float]] = []
+    if group is None:
+        return rects
+    for element in group.iter():
+        if _local(element) != "rect":
+            continue
+        try:
+            rects.append({
+                "x": float(element.get("x") or 0.0),
+                "y": float(element.get("y") or 0.0),
+                "width": float(element.get("width") or 0.0),
+                "height": float(element.get("height") or 0.0),
+            })
+        except (TypeError, ValueError):
+            continue
+    return rects
+
+
+def _axis_zero(root: etree._Element, orientation: str) -> float | None:
+    axis = _by_id(root, "chart-axis")
+    if axis is None:
+        return None
+    for element in axis.iter():
+        if _local(element) != "line":
+            continue
+        try:
+            x1, y1 = float(element.get("x1") or 0.0), float(element.get("y1") or 0.0)
+            x2, y2 = float(element.get("x2") or 0.0), float(element.get("y2") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if orientation == "vertical" and abs(y1 - y2) <= 1e-6 and abs(x2 - x1) > 20.0:
+            return y1
+        if orientation == "horizontal" and abs(x1 - x2) <= 1e-6 and abs(y2 - y1) > 20.0:
+            return x1
+    return None
+
+
+def _fit_origin(values: list[float], observed: list[float]) -> tuple[float | None, list[float]]:
+    denom = sum(value * value for value in values)
+    if denom <= 1e-12:
+        return None, []
+    scale = sum(value * item for value, item in zip(values, observed)) / denom
+    return scale, [abs(item - scale * value) for value, item in zip(values, observed)]
+
+
+def _fit_affine(xs: list[float], ys: list[float]) -> tuple[float | None, list[float]]:
+    count = len(xs)
+    if count < 2:
+        return None, []
+    mean_x = sum(xs) / count
+    mean_y = sum(ys) / count
+    denom = sum((x - mean_x) ** 2 for x in xs)
+    if denom <= 1e-12:
+        return None, []
+    slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys)) / denom
+    intercept = mean_y - slope * mean_x
+    return slope, [abs(y - (slope * x + intercept)) for x, y in zip(xs, ys)]
+
+
+def _infer_kind(root: etree._Element, data: Any) -> str:
+    declared = (root.get("data-chart") or "").strip().lower()
+    if declared in CHART_TYPES:
+        return declared
+    if isinstance(data, dict):
+        if isinstance(data.get("labels"), list) and isinstance(data.get("values"), list):
+            return "donut"
+        if isinstance(data.get("categories"), list) and isinstance(data.get("values"), list) \
+                and "series" not in data:
+            return "waterfall"
+        series = data.get("series")
+        if isinstance(series, list) and series and all(isinstance(item, dict) and "points" in item for item in series):
+            return "scatter"
+        if isinstance(data.get("categories"), list) and isinstance(series, list):
+            return "bar"
+    return "bar"
+
+
+def verify_geometry(source: Any, data: Any, kind: str | None = None, tolerance: float = 1.0) -> dict[str, Any]:
+    """Check that the drawn SVG geometry matches the input values within tolerance pixels.
+
+    The check is independent of the generator: it reads the SVG shapes, derives
+    the shared scale from the data, and reports the largest pixel error. A
+    shared zero baseline is used whenever it is present. For horizontal charts
+    the same logic is applied to x coordinates.
+    """
+    root = _parse_svg(source)
+    chosen_kind = kind or _infer_kind(root, data)
+    result: dict[str, Any] = {
+        "ok": False,
+        "kind": chosen_kind,
+        "tolerance_px": float(tolerance),
+        "checks": 0,
+        "max_error_px": 0.0,
+        "issues": [],
+    }
+    if chosen_kind not in CHART_TYPES:
+        result["issues"].append({"code": "chart_geometry_mismatch",
+                                 "message": f"Unknown chart kind '{chosen_kind}' for geometry verification."})
+        return result
+    try:
+        normalized = _validate(chosen_kind, data)
+    except Exception as exc:  # noqa: BLE001 - chart_data_invalid is reported by callers
+        result["issues"].append({"code": "chart_geometry_mismatch",
+                                 "message": f"Input data cannot be verified: {exc}"})
+        return result
+
+    issues: list[dict[str, Any]] = result["issues"]
+    state = {"checks": 0, "max_error": 0.0}
+
+    def check(ok: bool, error: float, message: str, **detail: Any) -> None:
+        state["checks"] += 1
+        pixel_error = float(error)
+        state["max_error"] = max(state["max_error"], pixel_error)
+        if not ok:
+            record = {"code": "chart_geometry_mismatch", "message": message,
+                      "error_px": round(pixel_error, 4)}
+            record.update(detail)
+            issues.append(record)
+
+    def verify_bars(rects: list[dict[str, float]], categories: list[str], series: list[dict[str, Any]],
+                    *, horizontal: bool = False) -> None:
+        expected: list[tuple[int, int, float]] = []
+        for i in range(len(categories)):
+            for j, item in enumerate(series):
+                value = float(item["values"][i])
+                if abs(value) > 1e-12:
+                    expected.append((i, j, value))
+        if len(rects) != len(expected):
+            check(False, tolerance + 1.0,
+                  f"Expected {len(expected)} bars for the data but found {len(rects)} drawn bars.",
+                  reason="rect_count", expected=len(expected), actual=len(rects))
+            return
+        if not expected:
+            return
+        zero = _axis_zero(root, "horizontal" if horizontal else "vertical")
+        values = [abs(value) for _, _, value in expected]
+        if horizontal:
+            observed = [rect["width"] for rect in rects]
+            fallback_zero = min(rect["x"] for rect in rects) if all(v >= 0 for _, _, v in expected) \
+                else max(rect["x"] + rect["width"] for rect in rects)
+            anchor = 0.0 if horizontal else 0.0
+            anchor_positions = [(rect["x"] + rect["width"]) if value < 0 else rect["x"]
+                                for rect, (_, _, value) in zip(rects, expected)]
+        else:
+            observed = [rect["height"] for rect in rects]
+            fallback_zero = max(rect["y"] + rect["height"] for rect in rects) if all(v >= 0 for _, _, v in expected) \
+                else min(rect["y"] for rect in rects)
+            anchor_positions = [rect["y"] if value < 0 else (rect["y"] + rect["height"])
+                                for rect, (_, _, value) in zip(rects, expected)]
+        if zero is None:
+            zero = fallback_zero
+        scale, errors = _fit_origin(values, observed)
+        if scale is None:
+            return
+        for index, (rect, (i, j, value), observed_px, error, anchor) in enumerate(
+                zip(rects, expected, observed, errors, anchor_positions)):
+            expected_px = scale * abs(value)
+            name = series[j]["name"]
+            axis_name = "width" if horizontal else "height"
+            check(error <= tolerance, error,
+                  f"Bar {index + 1} (category '{categories[i]}', series '{name}') for value {value:g} "
+                  f"expected {expected_px:.2f}px {axis_name} but drew {observed_px:.2f}px "
+                  f"(error {error:.2f}px > {tolerance:g}px).",
+                  reason="bar_height", category=categories[i], series=name, value=value,
+                  expected_px=round(expected_px, 3), actual_px=round(observed_px, 3))
+            anchor_error = abs(anchor - zero) if zero is not None else 0.0
+            check(anchor_error <= tolerance, anchor_error,
+                  f"Bar {index + 1} (category '{categories[i]}', series '{name}') does not start at the "
+                  f"shared zero baseline (off by {anchor_error:.2f}px).",
+                  reason="bar_baseline", category=categories[i], series=name,
+                  expected_px=round(zero or 0.0, 3), actual_px=round(anchor, 3))
+
+    if chosen_kind == "bar":
+        group = _by_id(root, "chart-series")
+        if group is None:
+            group = root
+        rects = _rects(group)
+        verify_bars(rects, normalized["categories"], normalized["series"])
+    elif chosen_kind == "hbar":
+        group = _by_id(root, "chart-series")
+        if group is None:
+            group = root
+        rects = _rects(group)
+        verify_bars(rects, normalized["categories"], normalized["series"], horizontal=True)
+    elif chosen_kind == "stacked-bar":
+        group = _by_id(root, "chart-series")
+        if group is None:
+            group = root
+        rects = _rects(group)
+        categories, series = normalized["categories"], normalized["series"]
+        expected: list[tuple[int, int, float, float, float]] = []
+        for i in range(len(categories)):
+            pos = neg = 0.0
+            for j, item in enumerate(series):
+                value = float(item["values"][i])
+                start = pos if value >= 0 else neg
+                end = start + value
+                if value >= 0:
+                    pos = end
+                else:
+                    neg = end
+                if abs(value) > 1e-12:
+                    expected.append((i, j, value, start, end))
+        if len(rects) != len(expected):
+            check(False, tolerance + 1.0,
+                  f"Expected {len(expected)} stacked segments but found {len(rects)} drawn bars.",
+                  reason="rect_count", expected=len(expected), actual=len(rects))
+        else:
+            values = [abs(value) for _, _, value, _, _ in expected]
+            observed = [rect["height"] for rect in rects]
+            scale, errors = _fit_origin(values, observed)
+            zero = _axis_zero(root, "vertical")
+            if zero is None and rects:
+                zero = max(rect["y"] + rect["height"] for rect in rects) if all(v >= 0 for _, _, v, _, _ in expected) \
+                    else min(rect["y"] for rect in rects)
+            if scale is not None:
+                for index, (rect, (i, j, value, start, end), observed_px, error) in enumerate(
+                        zip(rects, expected, observed, errors)):
+                    if zero is not None:
+                        expected_top = zero - scale * max(start, end)
+                        expected_bottom = zero - scale * min(start, end)
+                        position_error = max(abs(rect["y"] - expected_top),
+                                             abs(rect["y"] + rect["height"] - expected_bottom))
+                        error = max(error, position_error)
+                    check(error <= tolerance, error,
+                          f"Stacked segment {index + 1} (category '{categories[i]}', series '{series[j]['name']}') "
+                          f"for value {value:g} expected {scale * abs(value):.2f}px but drew {observed_px:.2f}px.",
+                          reason="stacked_height", category=categories[i], series=series[j]["name"], value=value,
+                          expected_px=round(scale * abs(value), 3), actual_px=round(observed_px, 3))
+    elif chosen_kind == "waterfall":
+        group = _by_id(root, "chart-series")
+        if group is None:
+            group = root
+        rects = _rects(group)
+        values = [float(v) for v in normalized["values"]]
+        steps: list[tuple[float, float, float]] = []
+        running = 0.0
+        for value in values:
+            steps.append((running, running + value, value))
+            running += value
+        total = running
+        steps.append((0.0, total, total))
+        total_label = "合计"
+        cats = list(normalized["categories"]) + [total_label]
+        expected = [(i, value, start, end) for i, (start, end, value) in enumerate(steps)
+                    if abs(end - start) > 1e-12]
+        if len(rects) != len(expected):
+            check(False, tolerance + 1.0,
+                  f"Expected {len(expected)} waterfall bars but found {len(rects)} drawn bars.",
+                  reason="rect_count", expected=len(expected), actual=len(rects))
+        else:
+            observed = [rect["height"] for rect in rects]
+            mags = [abs(value) for _, value, _, _ in expected]
+            scale, errors = _fit_origin(mags, observed)
+            zero = _axis_zero(root, "vertical")
+            if scale is not None:
+                for index, (rect, (i, value, start, end), observed_px, error) in enumerate(
+                        zip(rects, expected, observed, errors)):
+                    if zero is not None:
+                        expected_top = zero - scale * max(start, end)
+                        expected_bottom = zero - scale * min(start, end)
+                        error = max(error, abs(rect["y"] - expected_top),
+                                    abs(rect["y"] + rect["height"] - expected_bottom))
+                    check(error <= tolerance, error,
+                          f"Waterfall bar {index + 1} ({cats[i]}) for value {value:g} expected "
+                          f"{scale * abs(value):.2f}px but drew {observed_px:.2f}px.",
+                          reason="waterfall_height", category=cats[i], value=value,
+                          expected_px=round(scale * abs(value), 3), actual_px=round(observed_px, 3))
+    elif chosen_kind in ("line", "area"):
+        categories, series = normalized["categories"], normalized["series"]
+        group = _by_id(root, "chart-series")
+        if group is None:
+            check(False, tolerance + 1.0, "Line chart has no chart-series group.", reason="missing_series")
+        else:
+            for j, item in enumerate(series):
+                markers = _by_id(root, f"chart-points-{j}")
+                circles = [el for el in (markers.iter() if markers is not None else [])
+                           if _local(el) == "circle"]
+                values = [float(v) for v in item["values"]]
+                if len(circles) != len(values):
+                    check(False, tolerance + 1.0,
+                          f"Series '{item['name']}' expected {len(values)} points but found {len(circles)}.",
+                          reason="point_count", series=item["name"], expected=len(values), actual=len(circles))
+                    continue
+                try:
+                    cxs = [float(el.get("cx") or 0.0) for el in circles]
+                    cys = [float(el.get("cy") or 0.0) for el in circles]
+                except (TypeError, ValueError):
+                    check(False, tolerance + 1.0, f"Series '{item['name']}' has unreadable point coordinates.",
+                          reason="point_invalid", series=item["name"])
+                    continue
+                if len(values) >= 2:
+                    x_slope, x_errors = _fit_affine([float(i) for i in range(len(values))], cxs)
+                    y_slope, y_errors = _fit_affine(values, cys)
+                    x_error = max(x_errors) if x_errors else 0.0
+                    y_error = max(y_errors) if y_errors else 0.0
+                    if x_slope is not None and x_slope <= 0:
+                        check(False, tolerance + 1.0,
+                              f"Series '{item['name']}' x positions are not increasing left to right.",
+                              reason="axis_direction", series=item["name"])
+                    if y_slope is not None and max(values) != min(values) and y_slope >= 0:
+                        check(False, tolerance + 1.0,
+                              f"Series '{item['name']}' y positions do not match the value direction.",
+                              reason="axis_direction", series=item["name"])
+                    check(max(x_error, y_error) <= tolerance, max(x_error, y_error),
+                          f"Series '{item['name']}' points deviate by up to {max(x_error, y_error):.2f}px "
+                          f"from an exact linear scale through the data.",
+                          reason="point_position", series=item["name"],
+                          expected_px=round(0.0, 3), actual_px=round(max(x_error, y_error), 3))
+                polylines = [el for el in group.iter() if _local(el) == "polyline"]
+                if len(values) >= 2 and len(polylines) > j:
+                    points_text = polylines[j].get("points") or ""
+                    pairs = []
+                    for token in points_text.split():
+                        if "," in token:
+                            try:
+                                px, py = token.split(",", 1)
+                                pairs.append((float(px), float(py)))
+                            except ValueError:
+                                continue
+                    if len(pairs) == len(values):
+                        deviation = max(max(abs(px - cx), abs(py - cy))
+                                        for (px, py), (cx, cy) in zip(pairs, zip(cxs, cys))) \
+                            if pairs else 0.0
+                        check(deviation <= tolerance, deviation,
+                              f"Series '{item['name']}' polyline deviates from its data points by {deviation:.2f}px.",
+                              reason="polyline_position", series=item["name"],
+                              expected_px=round(0.0, 3), actual_px=round(deviation, 3))
+    elif chosen_kind == "scatter":
+        group = _by_id(root, "chart-series")
+        if group is None:
+            group = root
+        for j, item in enumerate(normalized["series"]):
+            markers = _by_id(root, f"chart-points-{j}")
+            circles = [el for el in ((markers if markers is not None else group).iter())
+                       if _local(el) == "circle"]
+            points = item["points"]
+            if len(circles) != len(points):
+                check(False, tolerance + 1.0,
+                      f"Series '{item['name']}' expected {len(points)} points but found {len(circles)}.",
+                      reason="point_count", series=item["name"], expected=len(points), actual=len(circles))
+                continue
+            try:
+                cxs = [float(el.get("cx") or 0.0) for el in circles]
+                cys = [float(el.get("cy") or 0.0) for el in circles]
+            except (TypeError, ValueError):
+                check(False, tolerance + 1.0, f"Series '{item['name']}' has unreadable point coordinates.",
+                      reason="point_invalid", series=item["name"])
+                continue
+            xs = [float(point[0]) for point in points]
+            ys = [float(point[1]) for point in points]
+            x_error = y_error = 0.0
+            if len(points) >= 2:
+                x_slope, x_errors = _fit_affine(xs, cxs)
+                y_slope, y_errors = _fit_affine(ys, cys)
+                x_error = max(x_errors) if x_errors else 0.0
+                y_error = max(y_errors) if y_errors else 0.0
+                if x_slope is not None and max(xs) != min(xs) and x_slope <= 0:
+                    check(False, tolerance + 1.0, f"Series '{item['name']}' x axis is not ascending.",
+                          reason="axis_direction", series=item["name"])
+                if y_slope is not None and max(ys) != min(ys) and y_slope >= 0:
+                    check(False, tolerance + 1.0, f"Series '{item['name']}' y axis is not ascending upward.",
+                          reason="axis_direction", series=item["name"])
+            error = max(x_error, y_error)
+            check(error <= tolerance, error,
+                  f"Series '{item['name']}' points deviate by up to {error:.2f}px from an exact linear "
+                  f"scale through the data.", reason="point_position", series=item["name"],
+                  expected_px=0.0, actual_px=round(error, 3))
+    elif chosen_kind == "donut":
+        values = [float(v) for v in normalized["values"]]
+        total = sum(values)
+        group = _by_id(root, "chart-slices")
+        if group is None:
+            group = root
+        paths = [el for el in group.iter() if _local(el) == "path" and (el.get("d") or "").strip()]
+        expected = [value for value in values if value > 0]
+        if len(paths) != len(expected):
+            check(False, tolerance + 1.0,
+                  f"Expected {len(expected)} donut slices but found {len(paths)} paths.",
+                  reason="slice_count", expected=len(expected), actual=len(paths))
+        else:
+            number_re = re.compile(r"-?\d+(?:\.\d+)?")
+            for index, (path, value) in enumerate(zip(paths, expected)):
+                d = path.get("d") or ""
+                numbers = [float(number) for number in number_re.findall(d)]
+                arc_count = len(re.findall(r"[Aa]", d))
+                if len(numbers) < 9 or arc_count == 0:
+                    check(False, tolerance + 1.0, f"Donut slice {index + 1} has an unreadable path.",
+                          reason="slice_path", slice=index + 1)
+                    continue
+                x0, y0 = numbers[0], numbers[1]
+                rx = numbers[2]
+                large = int(round(numbers[5]))
+                x1, y1 = numbers[7], numbers[8]
+                if rx <= 0:
+                    check(False, tolerance + 1.0, f"Donut slice {index + 1} has an invalid radius.",
+                          reason="slice_path", slice=index + 1)
+                    continue
+                if arc_count >= 4:
+                    sweep = 360.0
+                else:
+                    chord = math.hypot(x1 - x0, y1 - y0)
+                    ratio = min(1.0, chord / (2.0 * rx))
+                    minor = 2.0 * math.degrees(math.asin(ratio))
+                    sweep = 360.0 - minor if large else minor
+                expected_sweep = 360.0 * value / total
+                angle_error = abs(sweep - expected_sweep)
+                pixel_error = math.radians(angle_error) * rx
+                check(pixel_error <= tolerance, pixel_error,
+                      f"Donut slice {index + 1} for value {value:g} should sweep {expected_sweep:.2f} degrees "
+                      f"but sweeps {sweep:.2f} degrees (arc error {pixel_error:.2f}px).",
+                      reason="slice_angle", slice=index + 1, value=value,
+                      expected_px=round(expected_sweep, 3), actual_px=round(sweep, 3))
+        labels_group = _by_id(root, "chart-value-labels")
+        if labels_group is not None:
+            texts = [el.text or "" for el in labels_group.iter() if _local(el) == "text"]
+            percentages = sorted(text for text in texts if text.strip().endswith("%"))
+            expected_labels = sorted(_format_number(value / total * 100.0, 1) + "%"
+                                     for value in values if value > 0)
+            check(percentages == expected_labels, 0.0 if percentages == expected_labels else tolerance + 1.0,
+                  f"Donut percentage labels {percentages} do not match the values {expected_labels}.",
+                  reason="slice_labels", expected=expected_labels, actual=percentages)
+
+    result["checks"] = state["checks"]
+    result["max_error_px"] = round(state["max_error"], 4)
+    result["ok"] = not issues
+    return result
+
+
+def _data_digest(data: Any) -> str:
+    canonical = json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()[:16]
+
+
+def generate(project: Project, kind: str, data: Any, *, title: str = "", out: str | None = None,
+             width: float = 360.0, height: float = 220.0, value_labels: bool = False,
+             show_legend: bool = True) -> dict[str, Any]:
+    """Generate, verify and write one chart SVG; shared by the CLI and figure matching."""
+    if kind not in CHART_TYPES:
+        fail("chart_type_unknown", f"Unknown chart type '{kind}'.",
+             hint="Supported types: " + ", ".join(CHART_TYPES) + ".")
+    for name, value in (("width", width), ("height", height)):
+        if not math.isfinite(float(value)) or not 120.0 <= float(value) <= 2400.0:
+            fail("chart_size_invalid", f"--{name} must be between 120 and 2400 px, got {value!r}.")
+    width, height = round(float(width), 1), round(float(height), 1)
+    normalized = _validate(kind, data)
+    tokens = tokens_module.load(project.theme)
+    style = _style(tokens)
+    title = " ".join((title or "").split())
+    spec = _Spec(kind=kind, width=width, height=height, title=title,
+                 value_labels=bool(value_labels), show_legend=bool(show_legend))
+    label = title or DESCRIPTIONS[kind]
+    root = _new_root(width, height, label)
+    root.set("data-chart", kind)
+    language = str(project.document.get("language") or "zh-CN").lower()
+    total_label = "合计" if language.startswith("zh") else "Total"
+    series_count, category_count = _render(root, spec, style, normalized, total_label)
+    geometry = verify_geometry(root, normalized, kind=kind)
+    if not geometry["ok"]:
+        fail("chart_geometry_mismatch",
+             "Generated chart geometry does not match its input values: " + geometry["issues"][0]["message"],
+             details={"geometry": geometry})
+    payload = (etree.tostring(root, encoding="unicode") + "\n").encode("utf-8")
+    slug = _slug(title or kind, fallback=kind)
+    target = _resolve_out(project, out, Path("assets") / "charts" / f"{slug}.svg")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(payload)
+    return {
+        "ok": True,
+        "path": project.rel(target),
+        "type": kind,
+        "series": series_count,
+        "categories": category_count,
+        "bytes": len(payload),
+        "data_sha256": _data_digest(data),
+        "geometry": {"ok": True, "checks": geometry["checks"], "max_error_px": geometry["max_error_px"]},
+        "width": width,
+        "height": height,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate a theme-aware vector chart SVG for a pdf-master project.")
     parser.add_argument("project", help="Project directory")
@@ -1100,6 +1622,7 @@ def main() -> int:
     parser.add_argument("--height", type=float, default=220.0, help="Canvas height in px (default: 220)")
     parser.add_argument("--value-labels", action="store_true", help="Label values above bars / at line ends")
     parser.add_argument("--no-legend", action="store_true", help="Never draw the legend")
+    parser.add_argument("--verify", metavar="SVG", help="Verify an existing SVG's geometry against the data instead of writing")
     parser.add_argument("--json", action="store_true", help="Print a JSON receipt")
     args = parser.parse_args()
 
@@ -1107,11 +1630,6 @@ def main() -> int:
     if args.kind not in CHART_TYPES:
         fail("chart_type_unknown", f"Unknown chart type '{args.kind}'.",
              hint="Supported types: " + ", ".join(CHART_TYPES) + ".")
-    width, height = float(args.width), float(args.height)
-    for name, value, raw in (("width", width, args.width), ("height", height, args.height)):
-        if not math.isfinite(value) or not 120.0 <= value <= 2400.0:
-            fail("chart_size_invalid", f"--{name} must be between 120 and 2400 px, got {raw!r}.")
-    width, height = round(width, 1), round(height, 1)
 
     data_source = args.data
     if data_source != "-" and not Path(data_source).expanduser().is_absolute():
@@ -1119,37 +1637,41 @@ def main() -> int:
         if candidate.is_file():
             data_source = str(candidate)
     data, digest = _load_data(data_source)
-    normalized = _validate(args.kind, data)
-    tokens = tokens_module.load(project.theme)
-    style = _style(tokens)
-    title = " ".join((args.title or "").split())
-    spec = _Spec(kind=args.kind, width=width, height=height, title=title,
-                 value_labels=bool(args.value_labels), show_legend=not args.no_legend)
-    label = title or DESCRIPTIONS[args.kind]
-    root = _new_root(width, height, label)
-    language = str(project.document.get("language") or "zh-CN").lower()
-    total_label = "合计" if language.startswith("zh") else "Total"
-    series_count, category_count = _render(root, spec, style, normalized, total_label)
-    payload = (etree.tostring(root, encoding="unicode") + "\n").encode("utf-8")
 
-    slug = _slug(title or args.kind, fallback=args.kind)
-    target = _resolve_out(project, args.out, Path("assets") / "charts" / f"{slug}.svg")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(payload)
+    if args.verify:
+        verify_target = Path(args.verify).expanduser()
+        if not verify_target.is_absolute():
+            candidate = project.root / args.verify
+            if candidate.is_file():
+                verify_target = candidate
+        geometry = verify_geometry(verify_target, data, kind=args.kind)
+        receipt = {
+            "ok": geometry["ok"],
+            "path": posix(verify_target),
+            "type": args.kind,
+            "data_sha256": digest,
+            "geometry": geometry,
+        }
+        emit(receipt, args.json, human=(
+            f"Geometry {'matches' if geometry['ok'] else 'MISMATCH'}: {receipt['path']} ({args.kind}, "
+            f"{geometry['checks']} checks, max error {geometry['max_error_px']}px, "
+            f"tolerance {geometry['tolerance_px']}px)"
+            + ("" if geometry["ok"] else "\n" + "\n".join(
+                f"  {issue['message']}" for issue in geometry["issues"][:10]))
+        ))
+        return 0 if geometry["ok"] else EXIT_CHECK_FAILED
 
-    receipt = {
-        "ok": True,
-        "path": project.rel(target),
-        "type": args.kind,
-        "series": series_count,
-        "categories": category_count,
-        "bytes": len(payload),
-        "data_sha256": digest,
-    }
-    project.record("chart_svg.py", sys.argv[1:], {"path": receipt["path"], "type": args.kind, "bytes": len(payload)})
+    receipt = generate(project, args.kind, data, title=args.title, out=args.out,
+                       width=float(args.width), height=float(args.height),
+                       value_labels=args.value_labels, show_legend=not args.no_legend)
+    receipt["data_sha256"] = digest
+    project.record("chart_svg.py", sys.argv[1:], {"path": receipt["path"], "type": args.kind,
+                                                 "bytes": receipt["bytes"],
+                                                 "geometry_ok": receipt["geometry"]["ok"]})
     emit(receipt, args.json, human=(
-        f"Chart written: {receipt['path']} ({args.kind}, {series_count} series, {category_count} categories, "
-        f"{len(payload)} bytes, sha256 {digest})"
+        f"Chart written: {receipt['path']} ({args.kind}, {receipt['series']} series, "
+        f"{receipt['categories']} categories, {receipt['bytes']} bytes, sha256 {digest}, "
+        f"geometry ok (max error {receipt['geometry']['max_error_px']}px))"
     ))
     return 0
 

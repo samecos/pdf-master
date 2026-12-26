@@ -115,13 +115,14 @@
 
     renderSections(state.sections || []);
     renderPending(state.pending || []);
+    renderOverlay();
   }
 
   function refresh() {
     return fetch('/api/state', { cache: 'no-store' })
       .then(function (response) { return response.json(); })
       .then(function (data) {
-        if (data && data.ok) { state = data; render(); }
+        if (data && data.ok) { state = data; render(); return refreshFigures(); }
       })
       .catch(function () {
         setMessage('无法连接预览服务，请确认服务仍在运行。', 'err');
@@ -132,6 +133,467 @@
     if (!state || !state.pages) { return; }
     current = Math.min(Math.max(1, page), state.pages);
     render();
+  }
+
+  // -- figure replacement / lock panel -----------------------------------
+  var figuresState = null;
+  var selectedFigureId = null;
+  var figureUpload = null;
+  var lastPreview = null;
+
+  function selectedFigure() {
+    if (!figuresState || !selectedFigureId) { return null; }
+    var figures = figuresState.figures || [];
+    for (var i = 0; i < figures.length; i += 1) {
+      if (figures[i].id === selectedFigureId) { return figures[i]; }
+    }
+    return null;
+  }
+
+  function setFigureMessage(text, kind) {
+    var el = $('figMsg');
+    el.textContent = text || '';
+    el.className = 'msg' + (kind ? ' ' + kind : '');
+  }
+
+  function invalidatePreview() {
+    lastPreview = null;
+    $('figRecordBtn').disabled = true;
+  }
+
+  function renderFigureList() {
+    var list = $('figureList');
+    clear(list);
+    var figures = (figuresState && figuresState.figures) || [];
+    $('figureCount').textContent = String(figures.length);
+    if (!figures.length) {
+      var empty = document.createElement('li');
+      empty.className = 'empty-item';
+      empty.textContent = '没有可编辑的图表（内容尚不可构建或项目中没有图表）。';
+      list.appendChild(empty);
+      return;
+    }
+    figures.forEach(function (fig) {
+      var li = document.createElement('li');
+      li.className = 'figure-item' + (fig.id === selectedFigureId ? ' selected' : '') +
+        (fig.needs_replacement ? ' needs-replacement' : '');
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'figure-pick';
+      var title = document.createElement('strong');
+      title.textContent = fig.id;
+      var meta = document.createElement('span');
+      meta.className = 'ann-meta';
+      meta.textContent = (fig.section || '-') + ' · rev ' + fig.revision + ' · ' +
+        (fig.locked ? '已锁定' : '未锁定') + (fig.needs_replacement ? ' · 需要替换' : '');
+      btn.appendChild(title);
+      btn.appendChild(meta);
+      btn.addEventListener('click', function () { selectFigure(fig.id); });
+      li.appendChild(btn);
+      list.appendChild(li);
+    });
+  }
+
+  function updateFigureFields() {
+    var action = $('figAction').value;
+    var crop = action === 'replace' || action === 'candidate' || action === 'crop';
+    var text = action === 'replace' || action === 'candidate';
+    $('figReplaceFields').hidden = action !== 'replace';
+    $('figCandidateFields').hidden = action !== 'candidate';
+    $('figCropFields').hidden = !crop;
+    $('figTextFields').hidden = !text;
+    $('figFit').disabled = !crop;
+  }
+
+  function updateCandidateMeta() {
+    var fig = selectedFigure();
+    var meta = $('figCandidateMeta');
+    if (!fig) { meta.textContent = ''; return; }
+    var value = $('figCandidate').value;
+    var list = fig.alternatives || [];
+    var found = null;
+    for (var i = 0; i < list.length; i += 1) {
+      if (String(list[i].id) === value) { found = list[i]; break; }
+    }
+    if (!found) { meta.textContent = '没有本地候选图片。'; return; }
+    var parts = ['候选 ' + found.id];
+    if (found.kind) { parts.push(found.kind); }
+    if (found.width && found.height) { parts.push(found.width + '×' + found.height); }
+    if (found.reason) { parts.push(found.reason); }
+    meta.textContent = parts.join(' · ');
+  }
+
+  function renderFigureEditor() {
+    var fig = selectedFigure();
+    var editor = $('figureEditor');
+    if (!fig) { editor.hidden = true; return; }
+    editor.hidden = false;
+    var summary = $('figureSummary');
+    clear(summary);
+    var lines = [
+      fig.id + ' · ' + (fig.section || '-') + ' · rev ' + fig.revision + ' · ' + (fig.locked ? '已锁定' : '未锁定'),
+      '资源：' + (fig.asset || '（无）') + (fig.asset_exists === false ? '（文件缺失）' : ''),
+      '适应：' + (fig.fit || 'contain') + ' · 焦点：' + (fig.focus || [0.5, 0.5]).join(',') +
+        ' · 宽高比：' + (fig.aspect || '（原始）') + ' · 有效 dpi：' + (fig.effective_dpi === null || fig.effective_dpi === undefined ? '-' : fig.effective_dpi),
+      '尺寸：' + (fig.width ? fig.width + '×' + fig.height + ' px' : (fig.width === null ? '未知' : '-')) +
+        ' · 位置：' + (fig.page ? '第 ' + fig.page + ' 页' : '未测量'),
+    ];
+    lines.forEach(function (line) {
+      var row = document.createElement('p');
+      row.className = 'fig-summary-line';
+      row.textContent = line;
+      summary.appendChild(row);
+    });
+    var select = $('figCandidate');
+    var previous = select.value;
+    clear(select);
+    var alts = fig.alternatives || [];
+    if (!alts.length) {
+      var none = document.createElement('option');
+      none.value = '';
+      none.textContent = '（无本地候选）';
+      select.appendChild(none);
+    } else {
+      alts.forEach(function (alt) {
+        var option = document.createElement('option');
+        option.value = alt.id;
+        option.textContent = alt.id + (alt.kind ? ' · ' + alt.kind : '') +
+          (alt.width && alt.height ? ' · ' + alt.width + '×' + alt.height : '');
+        select.appendChild(option);
+      });
+      if (previous) { select.value = previous; }
+    }
+    updateCandidateMeta();
+    if (fig.fit) { $('figFit').value = fig.fit; }
+    var focus = fig.focus || [0.5, 0.5];
+    $('figFocusX').value = String(focus[0]);
+    $('figFocusY').value = String(focus[1]);
+    $('figAspect').value = fig.aspect || '';
+    updateFigureFields();
+  }
+
+  function selectFigure(id) {
+    selectedFigureId = id;
+    figureUpload = null;
+    invalidatePreview();
+    $('figUploadMsg').textContent = '';
+    $('figResult').hidden = true;
+    $('figCompare').hidden = true;
+    $('figCompare').removeAttribute('src');
+    $('figFile').value = '';
+    var fig = selectedFigure();
+    if (fig && typeof fig.page === 'number' && fig.page >= 1 && state && state.pages) {
+      current = Math.min(fig.page, state.pages);
+      render();
+    }
+    renderFigureList();
+    renderFigureEditor();
+    renderOverlay();
+  }
+
+  function renderOverlay() {
+    var overlay = $('figureOverlay');
+    var img = $('pageImg');
+    var fig = selectedFigure();
+    if (!fig || !fig.bounds || typeof fig.page !== 'number' || fig.page !== current || !img ||
+        img.hidden || !img.naturalWidth) {
+      overlay.hidden = true;
+      return;
+    }
+    var dpi = (figuresState && figuresState.preview_dpi) || 110;
+    // Manifest bounds are PDF points; the preview PNG is dpi/72 pixels per point.
+    var scale = dpi / 72;
+    var rect = img.getBoundingClientRect();
+    if (!rect.width || !rect.height) { overlay.hidden = true; return; }
+    var fx = rect.width / img.naturalWidth;
+    var fy = rect.height / img.naturalHeight;
+    overlay.style.left = (Number(fig.bounds[0]) * scale * fx) + 'px';
+    overlay.style.top = (Number(fig.bounds[1]) * scale * fy) + 'px';
+    overlay.style.width = (Number(fig.bounds[2]) * scale * fx) + 'px';
+    overlay.style.height = (Number(fig.bounds[3]) * scale * fy) + 'px';
+    $('figureOverlayLabel').textContent = fig.id;
+    overlay.hidden = false;
+  }
+
+  function refreshFigures() {
+    return fetch('/api/figures', { cache: 'no-store' })
+      .then(function (response) { return response.json(); })
+      .then(function (data) {
+        if (!data || !data.ok) { return; }
+        figuresState = data;
+        var figures = data.figures || [];
+        if (selectedFigureId && !selectedFigure()) { selectedFigureId = null; }
+        if (!selectedFigureId && figures.length) {
+          selectedFigureId = figures[0].id;
+          renderFigureEditor();
+        }
+        renderFigureList();
+        renderFigureEditor();
+        renderOverlay();
+      })
+      .catch(function () { /* the figure panel stays empty when offline */ });
+  }
+
+  function uploadFigureFile() {
+    var input = $('figFile');
+    var file = input.files && input.files[0];
+    figureUpload = null;
+    invalidatePreview();
+    if (!file) { $('figUploadMsg').textContent = ''; return; }
+    var limits = (figuresState && figuresState.upload_limits) || {};
+    if (!/^image\/(png|jpeg|webp)$/i.test(file.type || '')) {
+      $('figUploadMsg').textContent = '只支持 PNG、JPEG 或 WebP 图片。';
+      $('figUploadMsg').className = 'msg err';
+      input.value = '';
+      return;
+    }
+    if (limits.max_bytes && file.size > limits.max_bytes) {
+      $('figUploadMsg').textContent = '图片超过 ' + limits.max_bytes + ' 字节上限。';
+      $('figUploadMsg').className = 'msg err';
+      input.value = '';
+      return;
+    }
+    $('figUploadMsg').className = 'msg';
+    $('figUploadMsg').textContent = '正在上传到临时收件区…';
+    file.arrayBuffer().then(function (buffer) {
+      return fetch('/api/figures/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': file.type || 'application/octet-stream',
+          'X-Upload-Token': (figuresState && figuresState.upload_token) || ''
+        },
+        body: buffer
+      }).then(function (response) {
+        return response.json().then(function (data) {
+          return { status: response.status, data: data };
+        });
+      });
+    }).then(function (result) {
+      if (result.status === 200 && result.data && result.data.ok) {
+        figureUpload = result.data.upload;
+        $('figUploadMsg').className = 'msg ok';
+        $('figUploadMsg').textContent = '已上传临时文件 ' + result.data.upload +
+          '（' + result.data.width + '×' + result.data.height + '，' + result.data.format + '）';
+      } else {
+        var error = (result.data && result.data.error) || {};
+        $('figUploadMsg').className = 'msg err';
+        $('figUploadMsg').textContent = (error.code || 'upload_failed') + '：' + (error.message || '上传失败');
+      }
+    }).catch(function () {
+      $('figUploadMsg').className = 'msg err';
+      $('figUploadMsg').textContent = '上传失败：无法连接预览服务。';
+    });
+  }
+
+  function buildFigurePayload(action) {
+    var fig = selectedFigure();
+    if (!fig) { throw new Error('请先选择一个图表。'); }
+    var payload = { figure_id: fig.id, action: action };
+    if (action === 'replace') {
+      if (!figureUpload) { throw new Error('请先上传一张本地图片。'); }
+      payload.upload = figureUpload;
+    }
+    if (action === 'candidate') {
+      var candidate = $('figCandidate').value;
+      if (!candidate) { throw new Error('请选择一个本地候选。'); }
+      payload.candidate = candidate;
+    }
+    if (action === 'replace' || action === 'candidate' || action === 'crop') {
+      payload.fit = $('figFit').value;
+      var fx = parseFloat($('figFocusX').value);
+      var fy = parseFloat($('figFocusY').value);
+      if (!isNaN(fx) && !isNaN(fy)) { payload.focus = [fx, fy]; }
+      var aspect = $('figAspect').value.trim();
+      if (aspect) { payload.aspect = aspect; }
+    }
+    if (action === 'replace' || action === 'candidate') {
+      var textFields = [
+        ['caption', 'figCaption'], ['alt', 'figAlt'],
+        ['attribution', 'figAttribution'], ['license', 'figLicense']
+      ];
+      textFields.forEach(function (pair) {
+        var value = $(pair[1]).value;
+        if (value !== '') { payload[pair[0]] = value; }
+      });
+    }
+    if ($('figNoLock').checked) { payload.no_lock = true; }
+    payload.verify = $('figVerify').checked;
+    return payload;
+  }
+
+  function renderFigureResult(receipt) {
+    var status = receipt.status === 'needs_review' ? '需人工确认 needs_review' : '预览通过 preview';
+    $('figStatus').textContent = '状态：' + status + '（动作 ' + receipt.action + '，修订 ' +
+      receipt.revision_before + ' → ' + receipt.revision_after + '）';
+    var notes = $('figNotes');
+    clear(notes);
+    (receipt.review_reasons || []).forEach(function (reason) {
+      var li = document.createElement('li');
+      li.className = 'note-err';
+      li.textContent = '需要确认：' + reason.code + ' — ' + reason.message;
+      notes.appendChild(li);
+    });
+    (receipt.warnings || []).forEach(function (warning) {
+      var li = document.createElement('li');
+      li.className = 'note-warn';
+      li.textContent = '提示：' + warning.code + ' — ' + warning.message;
+      notes.appendChild(li);
+    });
+    if (receipt.vision_request) {
+      var vision = document.createElement('li');
+      vision.className = 'note-info';
+      vision.textContent = '视觉复核：' + receipt.vision_status + '（请求 ' +
+        receipt.vision_request.request_id + '）';
+      notes.appendChild(vision);
+    }
+    var changes = (receipt.comparison && receipt.comparison.changes) || {};
+    ['asset', 'caption', 'alt', 'attribution', 'license'].forEach(function (key) {
+      var change = changes[key];
+      if (change && change.changed) {
+        var li = document.createElement('li');
+        li.className = 'note-info';
+        li.textContent = key + '：' + (change.from === null || change.from === undefined ? '无' : change.from) +
+          ' → ' + (change.to === null || change.to === undefined ? '无' : change.to);
+        notes.appendChild(li);
+      }
+    });
+    var res = changes.effective_resolution || {};
+    if (res.changed || res.below_min) {
+      var resItem = document.createElement('li');
+      resItem.className = res.below_min ? 'note-warn' : 'note-info';
+      resItem.textContent = '有效分辨率：' + (res.from_dpi === null ? '-' : res.from_dpi) + ' dpi → ' +
+        (res.to_dpi === null ? '-' : res.to_dpi) + ' dpi（最低 ' + res.min_dpi + ' dpi）';
+      notes.appendChild(resItem);
+    }
+    var crop = changes.crop || {};
+    if (crop.changed) {
+      var cropItem = document.createElement('li');
+      cropItem.className = 'note-info';
+      var to = crop.to || {};
+      cropItem.textContent = '裁剪：' + (crop.from || {}).fit + ' → ' + to.fit +
+        '，焦点 ' + (to.focus || [0.5, 0.5]).join(',') + '，宽高比 ' + (to.aspect || '（原始）');
+      notes.appendChild(cropItem);
+    }
+    if (changes.locked && changes.locked.changed) {
+      var lockItem = document.createElement('li');
+      lockItem.className = 'note-info';
+      lockItem.textContent = '锁定：' + (changes.locked.from ? '是' : '否') + ' → ' +
+        (changes.locked.to ? '是' : '否');
+      notes.appendChild(lockItem);
+    }
+    if (receipt.verification) {
+      var verify = document.createElement('li');
+      verify.className = receipt.verification.ok ? 'note-info' : 'note-err';
+      verify.textContent = '副本验证：' + (receipt.verification.status || 'unknown') +
+        (receipt.verification.error ? ' — ' + receipt.verification.error.code + '：' +
+          receipt.verification.error.message : '');
+      notes.appendChild(verify);
+    }
+    var pagination = receipt.pagination || {};
+    $('figPagination').textContent = pagination.before_pages !== undefined && pagination.before_pages !== null
+      ? '分页：' + pagination.before_pages + ' → ' + (pagination.after_pages === null ? '-' : pagination.after_pages) +
+        ' 页；变化页 ' + JSON.stringify(pagination.changed_pages || []) +
+        '，新增页 ' + JSON.stringify(pagination.added_pages || []) +
+        '，影响页 ' + JSON.stringify(pagination.affected_pages || []) +
+        (pagination.verified ? '（已验证）' : '（未验证）')
+      : '分页：尚未生成草稿或未验证。';
+    var compare = $('figCompare');
+    if (receipt.image_url) {
+      compare.src = receipt.image_url;
+      compare.hidden = false;
+    } else {
+      compare.hidden = true;
+      compare.removeAttribute('src');
+    }
+    $('figResult').hidden = false;
+  }
+
+  function runFigurePreview(action) {
+    var fig = selectedFigure();
+    if (!fig) { return; }
+    var payload;
+    try { payload = buildFigurePayload(action); } catch (error) {
+      setFigureMessage(error.message, 'err');
+      return;
+    }
+    $('figAction').value = action;
+    updateFigureFields();
+    lastPreview = null;
+    $('figPreviewBtn').disabled = true;
+    $('figRecordBtn').disabled = true;
+    setFigureMessage('正在生成对比预览（试运行不修改项目）…', '');
+    fetch('/api/figures/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function (response) {
+      return response.json().then(function (data) {
+        return { status: response.status, data: data };
+      });
+    }).then(function (result) {
+      $('figPreviewBtn').disabled = false;
+      if (result.status !== 200 || !result.data || !result.data.ok) {
+        var error = (result.data && result.data.error) || {};
+        setFigureMessage((error.code || 'error') + '：' + (error.message || '预览失败'), 'err');
+        return;
+      }
+      lastPreview = { payload: payload, receipt: result.data };
+      renderFigureResult(result.data);
+      $('figRecordBtn').disabled = false;
+      setFigureMessage('预览已生成；可记录为请求交给 agent 应用。', 'ok');
+    }).catch(function () {
+      $('figPreviewBtn').disabled = false;
+      setFigureMessage('预览失败：无法连接预览服务。', 'err');
+    });
+  }
+
+  function recordFigureRequest() {
+    if (!lastPreview) { setFigureMessage('请先预览对比。', 'err'); return; }
+    var fig = selectedFigure();
+    if (!fig) { setFigureMessage('请先选择一个图表。', 'err'); return; }
+    var source = lastPreview.payload;
+    var page = (typeof fig.page === 'number' && fig.page >= 1) ? fig.page :
+      (state && state.pages ? current : 1);
+    var body = {
+      page: page,
+      section: fig.section || null,
+      kind: 'figure',
+      note: source.action + ' ' + fig.id,
+      action: source.action,
+      figure_id: fig.id,
+      expected_revision: fig.revision || 0,
+      draft_digest: (figuresState && figuresState.draft_digest) || ''
+    };
+    ['upload', 'candidate', 'fit', 'focus', 'aspect', 'caption', 'alt', 'attribution', 'license']
+      .forEach(function (key) {
+        if (source[key] !== undefined && source[key] !== null && source[key] !== '') {
+          body[key] = source[key];
+        }
+      });
+    $('figRecordBtn').disabled = true;
+    fetch('/api/annotations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (response) {
+      return response.json().then(function (data) {
+        return { status: response.status, data: data };
+      });
+    }).then(function (result) {
+      $('figRecordBtn').disabled = false;
+      if (result.status === 200 && result.data && result.data.ok) {
+        var requestId = result.data.request_id || result.data.id;
+        setFigureMessage('已记录请求 ' + requestId + '（批注 ' + result.data.id +
+          '）。由 agent 运行 figure_assets.py <project> request ' + requestId + ' --json 应用。', 'ok');
+        refresh();
+        return;
+      }
+      var error = (result.data && result.data.error) || {};
+      setFigureMessage((error.code || 'error') + '：' + (error.message || '记录失败'), 'err');
+    }).catch(function () {
+      $('figRecordBtn').disabled = false;
+      setFigureMessage('记录失败：无法连接预览服务。', 'err');
+    });
   }
 
   document.addEventListener('DOMContentLoaded', function () {
@@ -182,6 +644,21 @@
         setMessage('提交失败：无法连接预览服务。', 'err');
       });
     });
+    $('pageImg').addEventListener('load', renderOverlay);
+    window.addEventListener('resize', renderOverlay);
+    $('figAction').addEventListener('change', function () { updateFigureFields(); invalidatePreview(); });
+    ['figFit', 'figFocusX', 'figFocusY', 'figAspect', 'figCaption', 'figAlt', 'figAttribution', 'figLicense',
+      'figNoLock', 'figVerify'].forEach(function (id) {
+      $(id).addEventListener('input', invalidatePreview);
+      $(id).addEventListener('change', invalidatePreview);
+    });
+    $('figCandidate').addEventListener('change', function () { updateCandidateMeta(); invalidatePreview(); });
+    $('figFile').addEventListener('change', uploadFigureFile);
+    $('figPreviewBtn').addEventListener('click', function () { runFigurePreview($('figAction').value); });
+    $('figRecordBtn').addEventListener('click', recordFigureRequest);
+    $('figLockBtn').addEventListener('click', function () { runFigurePreview('lock'); });
+    $('figUnlockBtn').addEventListener('click', function () { runFigurePreview('unlock'); });
+    $('figUndoBtn').addEventListener('click', function () { runFigurePreview('undo'); });
     refresh();
   });
 })();

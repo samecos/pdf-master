@@ -31,6 +31,8 @@ from .common import (
 #: Embedded images must be strictly larger than this on both sides.
 MIN_IMAGE_SIDE = 100
 
+_CAPTION_RE = re.compile(r"^\s*(?:图|表|Figure|Fig\.|Table)\s*\d+", re.I)
+
 _BULLET_RE = re.compile(
     r"^\s*(?:(?P<sym>[•●○▪◦·■□◆◇►▸‣∙])\s*|(?P<dash>[-–—*+])\s+)(?P<text>\S.*)$"
 )
@@ -179,6 +181,54 @@ def _row_tolerance(blocks: list[dict[str, Any]]) -> float:
     return max(4.0, min(24.0, base * 0.6))
 
 
+def _block_text(block: dict[str, Any]) -> str:
+    return re.sub(r"\s+", " ", " ".join(str(line.get("text", "")).strip() for line in block.get("lines", []))).strip()
+
+
+def _image_surroundings(text_blocks: list[dict[str, Any]], bbox: tuple[float, ...]) -> tuple[str, str]:
+    """Return (caption, surrounding claim) for an image from nearby text blocks on the same page."""
+    if len(bbox) != 4 or bbox[2] <= bbox[0] or bbox[3] <= bbox[1]:
+        return "", ""
+    image_width = max(1.0, bbox[2] - bbox[0])
+    candidates: list[dict[str, Any]] = []
+    for block in text_blocks:
+        text = _block_text(block)
+        if not text:
+            continue
+        bx0, by0, bx1, by1 = block["bbox"]
+        overlap = max(0.0, min(bbox[2], bx1) - max(bbox[0], bx0))
+        if overlap / image_width < 0.2:
+            continue
+        if by0 >= bbox[3] - 2.0:
+            gap, side = max(0.0, by0 - bbox[3]), "below"
+        elif by1 <= bbox[1] + 2.0:
+            gap, side = max(0.0, bbox[1] - by1), "above"
+        else:
+            continue
+        if gap <= 80.0:
+            candidates.append({"text": text, "gap": gap, "side": side,
+                               "caption": bool(_CAPTION_RE.match(text))})
+    caption = ""
+    caption_pool = [item for item in candidates if item["gap"] <= 40.0]
+    tagged = sorted((item for item in caption_pool if item["caption"]), key=lambda item: item["gap"])
+    if tagged:
+        caption = tagged[0]["text"]
+    else:
+        below = sorted((item for item in caption_pool
+                        if item["side"] == "below" and item["gap"] <= 24.0 and len(item["text"]) <= 160),
+                       key=lambda item: item["gap"])
+        above = sorted((item for item in caption_pool
+                        if item["side"] == "above" and item["gap"] <= 18.0 and len(item["text"]) <= 160),
+                       key=lambda item: item["gap"])
+        if below:
+            caption = below[0]["text"]
+        elif above:
+            caption = above[0]["text"]
+    context_pool = sorted((item for item in candidates if item["text"] != caption), key=lambda item: item["gap"])
+    context = context_pool[0]["text"] if context_pool else caption
+    return caption[:300], context[:400]
+
+
 def convert_pdf(path: Path, assets_dir: Path, assets_ref: str) -> Conversion:
     """Convert one PDF file. Image files are written into `assets_dir`."""
     try:
@@ -283,13 +333,18 @@ def convert_pdf(path: Path, assets_dir: Path, assets_ref: str) -> Conversion:
                     assets_dir.mkdir(parents=True, exist_ok=True)
                     name = f"image_{len(assets) + 1}.{ext}"
                     (assets_dir / name).write_bytes(blob)
+                    caption, context = _image_surroundings(info["blocks"], bbox)
                     entry = {
                         "file": name,
                         "index": len(assets) + 1,
                         "page": page_number,
+                        "source_page": page_number,
                         "width": width,
                         "height": height,
                         "xref": xref,
+                        "caption": caption,
+                        "context": context,
+                        "bbox": [round(float(v), 1) for v in bbox],
                     }
                     extracted[xref] = entry
                     assets.append(entry)
@@ -307,7 +362,9 @@ def convert_pdf(path: Path, assets_dir: Path, assets_ref: str) -> Conversion:
             page_sections.append(f"<!-- page {page_number} -->\n\n{body}".rstrip())
         markdown = normalize_markdown("\n\n".join(section for section in page_sections if section.strip()))
         manifest_assets = [
-            {"file": a["file"], "page": a["page"], "width": a["width"], "height": a["height"], "xref": a["xref"]}
+            {"file": a["file"], "page": a["page"], "source_page": a.get("source_page", a["page"]),
+             "width": a["width"], "height": a["height"], "xref": a["xref"],
+             "caption": a.get("caption", ""), "context": a.get("context", ""), "bbox": a.get("bbox")}
             for a in assets
         ]
         return Conversion(

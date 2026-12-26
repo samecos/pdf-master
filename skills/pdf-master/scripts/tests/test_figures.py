@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
 """Tests for chart_svg.py and formula_svg.py.
 
-Run from anywhere:
-    python -m unittest discover -s D:\pdf-master\skills\pdf-master\scripts\tests ^
-        -t D:\pdf-master\skills\pdf-master\scripts -p "test_figures.py" -v
+Run from the repository root:
+    python -m unittest discover -s skills/pdf-master/scripts/tests -t skills/pdf-master/scripts -p "test_figures.py" -v
 """
 
 from __future__ import annotations
@@ -28,6 +27,7 @@ from lxml import etree  # noqa: E402
 
 import chart_svg  # noqa: E402
 import formula_svg  # noqa: E402
+from pdfm import builder, checks_static, figure_match, figures as figures_module  # noqa: E402
 from pdfm import project as project_mod  # noqa: E402
 from pdfm.errors import PdfmError  # noqa: E402
 
@@ -471,6 +471,680 @@ class FigureToolTests(unittest.TestCase):
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["error"]["code"], "formula_unsupported")
         self.assertIn("mathtext", payload["error"]["message"])
+
+
+def _tiny_png(path: Path, color=(200, 30, 30), size=(32, 24)) -> None:
+    from PIL import Image
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", size, color).save(path, format="PNG")
+
+
+def _figure_project(tmp: str, files: dict[str, str]) -> project_mod.Project:
+    project = project_mod.init("figure-test", directory=tmp)
+    for name, text in files.items():
+        (project.content / name).write_text(text, encoding="utf-8")
+    return project
+
+
+class ChartGeometryTests(unittest.TestCase):
+    """Package B: drawn chart geometry must match the input values within one pixel."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="pdfm-chart-geometry-")
+        base = Path(self._tmp.name)
+        self.project = project_mod.init("geometry-test", directory=base)
+        self.root = self.project.root
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_generated_chart_geometry_matches_data(self) -> None:
+        cases = [
+            ("bar", XY_DATA), ("hbar", XY_DATA), ("stacked-bar", STACK_DATA), ("line", XY_DATA),
+            ("area", XY_DATA), ("donut", DONUT_DATA), ("scatter", SCATTER_DATA), ("waterfall", WATERFALL_DATA),
+        ]
+        for kind, data in cases:
+            with self.subTest(kind=kind):
+                receipt = chart_svg.generate(self.project, kind, data, title=f"verify {kind}",
+                                             out=f"assets/charts/verify-{kind}.svg")
+                self.assertTrue(receipt["geometry"]["ok"])
+                self.assertLessEqual(receipt["geometry"]["max_error_px"], 1.0)
+                svg = (self.root / receipt["path"]).read_text(encoding="utf-8")
+                result = chart_svg.verify_geometry(svg, data, kind=kind)
+                self.assertTrue(result["ok"], result["issues"])
+                self.assertLessEqual(result["max_error_px"], 1.0)
+
+    def test_example_wrong_bars_are_detected_and_corrected_bars_pass(self) -> None:
+        data = {"categories": ["改造前", "改造后"], "series": [{"name": "返工轮次", "values": [4.1, 1.3]}]}
+        wrong = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 180" width="360" height="180" '
+            'role="img" aria-label="改造前后返工轮次对比柱状图" data-chart="bar">'
+            '<rect x="40" y="90" width="50" height="70" fill="#8a9099"></rect>'
+            '<rect x="120" y="130" width="50" height="30" fill="#1456c8"></rect>'
+            '<line x1="30" y1="160" x2="330" y2="160" stroke="#d5d9df" stroke-width="1"></line>'
+            '</svg>'
+        )
+        result = chart_svg.verify_geometry(wrong, data, kind="bar")
+        self.assertFalse(result["ok"])
+        self.assertGreater(result["max_error_px"], 1.0)
+        self.assertTrue(any("改造后" in issue["message"] for issue in result["issues"]))
+        corrected = wrong.replace('y="130" width="50" height="30"', 'y="137.8" width="50" height="22.2"')
+        fixed = chart_svg.verify_geometry(corrected, data, kind="bar")
+        self.assertTrue(fixed["ok"], fixed["issues"])
+        self.assertLessEqual(fixed["max_error_px"], 1.0)
+
+        generated = chart_svg.generate(self.project, "bar", data, title="改造前后返工轮次对比",
+                                       out="assets/charts/rework.svg", value_labels=True)
+        self.assertTrue(generated["geometry"]["ok"])
+        root = etree.fromstring((self.root / generated["path"]).read_bytes())
+        rects = root.find(".//" + SVG + "g[@id='chart-series']").findall(SVG + "rect")
+        self.assertEqual(len(rects), 2)
+        heights = [float(rect.get("height")) for rect in rects]
+        self.assertAlmostEqual(heights[1], heights[0] * 1.3 / 4.1, delta=1.0,
+                               msg="second bar height must scale by 1.3 / 4.1 within one pixel")
+        bottoms = [float(rect.get("y")) + float(rect.get("height")) for rect in rects]
+        self.assertAlmostEqual(bottoms[0], bottoms[1], delta=0.11, msg="bars must share the zero baseline")
+
+    def test_verify_cli_reports_mismatch_exit_code_and_passes_corrected(self) -> None:
+        data = {"categories": ["A", "B"], "series": [{"name": "Rounds", "values": [4.1, 1.3]}]}
+        data_path = self.root / "data.json"
+        data_path.write_text(json.dumps(data), encoding="utf-8")
+        bad = self.root / "assets/charts/bad.svg"
+        bad.parent.mkdir(parents=True, exist_ok=True)
+        bad.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 180" data-chart="bar">'
+            '<rect x="40" y="90" width="50" height="70"></rect>'
+            '<rect x="120" y="130" width="50" height="30"></rect></svg>',
+            encoding="utf-8",
+        )
+        argv = [sys.executable, str(SCRIPTS / "chart_svg.py"), str(self.root), "--type", "bar",
+                "--data", str(data_path), "--verify", str(bad), "--json"]
+        proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertFalse(payload["ok"])
+        self.assertFalse(payload["geometry"]["ok"])
+        good = self.root / "assets/charts/good.svg"
+        good.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 180" data-chart="bar">'
+            '<rect x="40" y="90" width="50" height="70"></rect>'
+            '<rect x="120" y="137.8" width="50" height="22.2"></rect></svg>',
+            encoding="utf-8",
+        )
+        ok_argv = [sys.executable, str(SCRIPTS / "chart_svg.py"), str(self.root), "--type", "bar",
+                   "--data", str(data_path), "--verify", str(good), "--json"]
+        ok_proc = subprocess.run(ok_argv, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(ok_proc.returncode, 0, ok_proc.stderr)
+        self.assertTrue(json.loads(ok_proc.stdout)["geometry"]["ok"])
+
+
+class FigureRecordTests(unittest.TestCase):
+    """Package B: stable ids, bindings, planning and preview geometry."""
+
+    def test_stable_ids_and_legacy_content(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _figure_project(tmp, {
+                "10-a.md": '# 章\n\n![Rear](assets/rear.png)\n\n'
+                           '<figure class="figure" data-figure-id="ch2-port-view">'
+                           '<img src="assets/other.png" alt="Rear"><figcaption>Ports</figcaption></figure>\n',
+            })
+            _tiny_png(project.assets / "rear.png")
+            _tiny_png(project.assets / "other.png")
+            manifest = builder.build(project)
+            ids = [item["id"] for item in manifest["figures"]]
+            self.assertEqual(ids, ["sec-10-fig-1", "ch2-port-view"])
+            html = project.document_html.read_text(encoding="utf-8")
+            self.assertIn('data-pdfm-figure="sec-10-fig-1"', html)
+            self.assertIn('data-pdfm-figure="ch2-port-view"', html)
+            # Renaming the file and changing the page map keep the placement id.
+            (project.content / "10-a.md").write_text(
+                '# 章\n\n![Rear](assets/renamed.png)\n\n'
+                '<figure class="figure" data-figure-id="ch2-port-view">'
+                '<img src="assets/other.png" alt="Rear"><figcaption>Ports</figcaption></figure>\n',
+                encoding="utf-8",
+            )
+            _tiny_png(project.assets / "renamed.png")
+            manifest = builder.build(project, page_map={"sec-10": 4}, page_count=8)
+            self.assertEqual([item["id"] for item in manifest["figures"]], ["sec-10-fig-1", "ch2-port-view"])
+
+    def test_figure_id_vocabulary_and_errors(self) -> None:
+        self.assertEqual(vocabulary_validate(
+            '<figure class="figure" data-figure-id="ch2-port-view"><img src="assets/x.png" alt="x"></figure>'), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _figure_project(tmp, {
+                "10-a.md": '# 章\n\n<figure class="figure" data-figure-id="same"><img src="assets/x.png" alt="a"></figure>\n'
+                           '<figure class="figure" data-figure-id="same"><img src="assets/x.png" alt="b"></figure>\n',
+            })
+            with self.assertRaises(PdfmError) as ctx:
+                builder.build(project)
+            self.assertEqual(ctx.exception.code, "duplicate_figure_id")
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _figure_project(tmp, {
+                "10-a.md": '# 章\n\n<figure class="figure" data-figure-id="Bad_ID"><img src="assets/x.png" alt="a"></figure>\n',
+            })
+            with self.assertRaises(PdfmError) as ctx:
+                builder.build(project)
+            self.assertEqual(ctx.exception.code, "figure_id_invalid")
+
+    def test_bindings_resolve_one_asset_for_two_placements_and_enter_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _figure_project(tmp, {
+                "10-a.md": '# 章\n\n<figure class="figure"><img src="assets/first.png" alt="Original">'
+                           '<figcaption>原图注</figcaption></figure>\n',
+                "20-b.md": '# 二章\n\n<figure class="figure"><img src="assets/second.png" alt="Second"></figure>\n',
+            })
+            _tiny_png(project.assets / "first.png", (10, 20, 30))
+            _tiny_png(project.assets / "second.png", (40, 50, 60))
+            _tiny_png(project.assets / "originals" / "only.png", (70, 80, 90))
+            record = {
+                "schema": "pdf-master-figures/1",
+                "figures": [
+                    {
+                        "id": "sec-10-fig-1", "revision": 2, "purpose": "Identify ports", "intent": "factual",
+                        "required": True, "asset": "assets/originals/only.png",
+                        "source": {"kind": "user", "ref": "only.png", "rights": "approved", "license": "owned",
+                                   "attribution": "Acme"},
+                        "fit": "contain", "focus": [0.25, 0.75], "alt": "Bound alt", "caption": "Bound caption",
+                        "status": "approved", "locked": True,
+                        "plan": {"question": "Which ports?", "claim": "The ports are on the rear.",
+                                 "required_details": ["model:router-v3"], "exclusions": ["model:router-v2"],
+                                 "aspect_ratio": 1.5, "essential": True},
+                        "history": [{"revision": 2, "action": "replace", "asset": "assets/originals/only.png"}],
+                        "originals": ["assets/originals/only.png"],
+                    },
+                    {
+                        "id": "sec-20-fig-1", "revision": 1, "asset": "assets/originals/only.png",
+                        "source": {"kind": "user", "ref": "only.png", "rights": "approved"},
+                        "fit": "cover", "focus": [0.5, 0.5], "alt": "Second alt", "caption": "Second caption",
+                        "status": "approved", "locked": False,
+                    },
+                ],
+            }
+            (project.assets / "figures.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+            manifest = builder.build(project)
+            html = project.document_html.read_text(encoding="utf-8")
+            self.assertEqual(html.count('src="../assets/originals/only.png"'), 2)
+            self.assertNotIn('src="../assets/first.png"', html)
+            self.assertIn("Bound alt", html)
+            self.assertIn("Bound caption", html)
+            self.assertNotIn("原图注", html)
+            self.assertIn("Second caption", html)
+            self.assertIn('data-pdfm-figure-fit="contain"', html)
+            self.assertIn('data-pdfm-figure-focus="0.25,0.75"', html)
+            self.assertIn('data-pdfm-figure-locked="1"', html)
+            self.assertEqual([item["id"] for item in manifest["figures"]], ["sec-10-fig-1", "sec-20-fig-1"])
+            self.assertEqual(manifest["figures"][0]["binding"]["revision"], 2)
+            self.assertTrue(manifest["figures"][0]["binding"]["locked"])
+            self.assertEqual(manifest["figures"][0]["plan"]["required_details"], ["model:router-v3"])
+            self.assertEqual(manifest["figures"][0]["plan"]["claim"], "The ports are on the rear.")
+            self.assertEqual(manifest["figures"][1]["plan"]["required_details"], ["identity", "viewpoint", "source"])
+            self.assertIn("assets/originals/only.png", manifest["assets"])
+            record_paths = {(entry["kind"], entry["path"]) for entry in manifest["inputs"]["files"]}
+            self.assertIn(("asset", "assets/originals/only.png"), record_paths)
+            self.assertIn(("bindings", "assets/figures.json"), record_paths)
+            self.assertEqual(manifest["figures"][0]["purpose"], "Identify ports")
+
+    def test_legacy_list_record_and_missing_locked_asset(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _figure_project(tmp, {
+                "10-a.md": '# 章\n\n<figure class="figure"><img src="assets/x.png" alt="x"></figure>\n',
+            })
+            _tiny_png(project.assets / "x.png")
+            legacy = [{"id": "ch1-flow", "revision": 1, "fit": "contain", "focus": [0.5, 0.5]}]
+            (project.assets / "figures.json").write_text(json.dumps(legacy), encoding="utf-8")
+            manifest = builder.build(project)
+            self.assertIsNone(manifest["figures"][0]["binding"])
+            locked = [{"id": "sec-10-fig-1", "revision": 1, "locked": True, "asset": "assets/originals/missing.png"}]
+            (project.assets / "figures.json").write_text(json.dumps(locked), encoding="utf-8")
+            manifest = builder.build(project)
+            issues = [issue for issue in manifest["content_issues"] if issue["code"] == "figure_asset_missing"]
+            self.assertEqual(len(issues), 1)
+            self.assertEqual(issues[0]["severity"], "error")
+            self.assertIn("figure_asset_missing", {issue["code"] for issue in checks_static.run(project, manifest)})
+            unlocked = [{"id": "sec-10-fig-1", "revision": 1, "locked": False,
+                         "asset": "assets/originals/missing.png"}]
+            (project.assets / "figures.json").write_text(json.dumps(unlocked), encoding="utf-8")
+            manifest = builder.build(project)
+            issues = [issue for issue in manifest["content_issues"] if issue["code"] == "figure_asset_missing"]
+            self.assertEqual(issues[0]["severity"], "warning")
+
+    def test_invalid_records_fail_with_figures_invalid(self) -> None:
+        bad_records = [
+            {"schema": "pdf-master-figures/1", "figures": [{"id": "sec-10-fig-1", "revision": 1, "fit": "stretch"}]},
+            {"schema": "pdf-master-figures/1", "figures": [{"id": "sec-10-fig-1", "revision": 1,
+                                                              "focus": [1.5, 0.5]}]},
+            {"schema": "pdf-master-figures/1", "figures": [{"id": "sec-10-fig-1", "revision": 1,
+                                                              "asset": "../outside.png"}]},
+            {"schema": "pdf-master-figures/1", "figures": [{"id": "sec-10-fig-1", "revision": 1,
+                                                              "intent": "mystery"}]},
+        ]
+        for record in bad_records:
+            with self.subTest(record=record), tempfile.TemporaryDirectory() as tmp:
+                project = _figure_project(tmp, {
+                    "10-a.md": '# 章\n\n<figure class="figure"><img src="assets/x.png" alt="x"></figure>\n',
+                })
+                _tiny_png(project.assets / "x.png")
+                (project.assets / "figures.json").write_text(json.dumps(record), encoding="utf-8")
+                with self.assertRaises(PdfmError) as ctx:
+                    builder.build(project)
+                self.assertEqual(ctx.exception.code, "figures_invalid")
+
+    def test_plan_claims_and_chart_intent_hint(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _figure_project(tmp, {
+                "10-a.md": '# 章\n\nThe rear ports sit beside the power inlet.\n\n'
+                           '<figure class="figure"><img src="assets/rear.png" alt="Rear panel">'
+                           '<figcaption>Rear panel</figcaption></figure>\n\n'
+                           '<figure class="figure chart"><svg class="chart-svg" viewBox="0 0 360 180" '
+                           'role="img" aria-label="chart"><rect x="1" y="1" width="10" height="10"></rect></svg>'
+                           '<figcaption>Revenue</figcaption></figure>\n',
+            })
+            _tiny_png(project.assets / "rear.png")
+            manifest = builder.build(project)
+            first, second = manifest["figures"]
+            self.assertEqual(first["id"], "sec-10-fig-1")
+            self.assertEqual(first["plan"]["claim"], "The rear ports sit beside the power inlet.")
+            self.assertTrue(first["plan"]["purpose"].endswith("Rear panel"))
+            self.assertEqual(first["plan"]["question"], first["plan"]["purpose"])
+            self.assertEqual(first["plan"]["required_details"], ["identity", "viewpoint", "source"])
+            self.assertEqual(first["plan"]["essential"], True)
+            self.assertIsNotNone(first["plan"]["aspect_ratio"])
+            self.assertEqual(second["intent"], "data")
+            self.assertEqual(second["plan"]["required_details"], ["labels", "units", "scale", "geometry"])
+            self.assertIsNone(second["asset"])
+
+    def test_preview_geometry_is_tied_to_html_digest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _figure_project(tmp, {
+                "10-a.md": '# 章\n\n<figure class="figure"><img src="assets/x.png" alt="x"></figure>\n',
+            })
+            _tiny_png(project.assets / "x.png")
+            manifest = builder.build(project)
+            figure_id = manifest["figures"][0]["id"]
+            html_sha = manifest["build"]["html_sha256"]
+            figures_module.attach_geometry(project, [
+                {"id": figure_id, "page": 2, "bounds": {"x": 10, "y": 20, "width": 100, "height": 80}},
+            ], html_sha)
+            rebuilt = builder.build(project)
+            self.assertEqual(rebuilt["figures"][0]["page"], 2)
+            self.assertEqual(rebuilt["figures"][0]["bounds"], [10.0, 20.0, 100.0, 80.0])
+            self.assertEqual(figures_module.load_geometry(project, "0" * 64), {})
+            (project.content / "10-a.md").write_text(
+                '# 章\n\nAdded paragraph.\n\n<figure class="figure"><img src="assets/x.png" alt="x"></figure>\n',
+                encoding="utf-8",
+            )
+            stale = builder.build(project)
+            self.assertNotEqual(stale["build"]["html_sha256"], html_sha)
+            self.assertIsNone(stale["figures"][0]["page"])
+            self.assertIsNone(stale["figures"][0]["bounds"])
+            new_sha = stale["build"]["html_sha256"]
+            figures_module.attach_geometry(project, [{"id": figure_id, "page": 5, "bounds": [1, 2, 3, 4]}], new_sha)
+            fresh = builder.build(project)
+            self.assertEqual(fresh["figures"][0]["page"], 5)
+            self.assertEqual(fresh["figures"][0]["bounds"], [1.0, 2.0, 3.0, 4.0])
+            # Geometry follows the exact HTML digest the manifest reports, standalone builds included.
+            portable = builder.build(project, standalone=True)
+            portable_sha = portable["build"]["html_sha256"]
+            self.assertIn("data:image/png;base64,", project.document_html.read_text(encoding="utf-8"))
+            figures_module.attach_geometry(project, [{"id": figure_id, "page": 6, "bounds": [5, 6, 7, 8]}],
+                                           portable_sha)
+            portable_again = builder.build(project, standalone=True)
+            self.assertEqual(portable_again["figures"][0]["page"], 6)
+            self.assertEqual(portable_again["figures"][0]["bounds"], [5.0, 6.0, 7.0, 8.0])
+
+
+def vocabulary_validate(html: str) -> list:
+    from pdfm import vocabulary
+
+    return vocabulary.validate_html(html)
+
+
+class FigureSelectionTests(unittest.TestCase):
+    """Package B acceptance: the offline labeled fixture set."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.fixture = json.loads((Path(__file__).resolve().parent / "fixtures" / "figures" / "choices.json")
+                                 .read_text(encoding="utf-8"))
+        cls.cases = cls.fixture["cases"]
+
+    def _result(self, case: dict, vision=None) -> dict:
+        policy = figure_match.normalize_policy(case.get("policy"))
+        if case.get("locked_binding"):
+            return figure_match.locked_result(case["plan"], case["locked_binding"], figure_id=case["locked_binding"]["id"])
+        return figure_match.select_figure(case["plan"], case["candidates"], policy=policy, vision=vision,
+                                          figure_id=case["id"])
+
+    def test_fixture_set_has_required_coverage(self) -> None:
+        self.assertGreaterEqual(len(self.cases), 20)
+        ids = [case["id"] for case in self.cases]
+        self.assertEqual(len(ids), len(set(ids)))
+        unambiguous = [case for case in self.cases if case.get("unambiguous")]
+        self.assertGreaterEqual(len(unambiguous), 10)
+        self.assertTrue(any(case.get("locked_binding") for case in self.cases))
+        self.assertTrue(any("wrong" in case["id"] for case in self.cases))
+        self.assertTrue(any("duplicate" in case["id"] for case in self.cases))
+        self.assertTrue(any("missing-evidence" in case["id"] for case in self.cases))
+
+    def test_vision_unavailable_records_first_choices_deferrals_and_no_approvals(self) -> None:
+        correct_first = 0
+        correct_first_unambiguous = 0
+        unambiguous_total = 0
+        deferrals = 0
+        incorrect_automatic = 0
+        approved_wrong = 0
+        with mock.patch("socket.socket", side_effect=AssertionError("network used")), \
+                mock.patch("socket.create_connection", side_effect=AssertionError("network used")):
+            for case in self.cases:
+                result = self._result(case)
+                recommended = result.get("recommended")
+                recommended_id = recommended["id"] if recommended else None
+                selection = result.get("selection")
+                if result["status"] != "locked":
+                    self.assertIsNone(selection, f"{case['id']} was auto-approved without vision")
+                    if case["expected_status"] == "deferred":
+                        self.assertEqual(result["status"], "deferred", case["id"])
+                    if result["status"] in ("deferred", "needs_review", "omitted"):
+                        deferrals += 1
+                    if result["status"] == "approved":
+                        incorrect_automatic += 1
+                    if selection and selection["id"] in case.get("wrong_ids", []):
+                        approved_wrong += 1
+                    if recommended_id and recommended_id in case.get("wrong_ids", []):
+                        self.fail(f"{case['id']} recommended a known wrong image: {recommended_id}")
+                if case.get("expected_first") is not None:
+                    if recommended_id == case["expected_first"]:
+                        correct_first += 1
+                    if case.get("unambiguous"):
+                        if recommended_id != case["expected_first"]:
+                            self.fail(f"{case['id']} first choice {recommended_id} != {case['expected_first']}")
+                if case.get("unambiguous"):
+                    unambiguous_total += 1
+                    if recommended_id == case.get("expected_first"):
+                        correct_first_unambiguous += 1
+                if case.get("expected_status") == "omitted":
+                    self.assertEqual(result["status"], "omitted", case["id"])
+                    self.assertIsNotNone(result["omission"])
+                    self.assertTrue(result["omission"]["optional"])
+                if case.get("locked_binding"):
+                    self.assertEqual(result["status"], "locked")
+                    self.assertEqual(result["selection"]["path"], case["expected_asset"])
+                    self.assertTrue(result["locked"])
+        self.assertEqual(unambiguous_total, len([c for c in self.cases if c.get("unambiguous")]))
+        self.assertGreaterEqual(correct_first_unambiguous, 9)
+        self.assertEqual(correct_first_unambiguous, unambiguous_total)
+        self.assertEqual(correct_first, len([c for c in self.cases if c.get("expected_first") is not None]))
+        self.assertEqual(incorrect_automatic, 0)
+        self.assertEqual(approved_wrong, 0)
+        self.assertGreaterEqual(deferrals, 15)
+
+    def test_vision_request_response_shape_and_permissive_stub_never_approves_wrong(self) -> None:
+        approved_wrong = 0
+        unambiguous_approved = 0
+        unambiguous_total = 0
+        saw_request = False
+        for case in self.cases:
+            if case.get("locked_binding"):
+                continue
+            requests: list[dict] = []
+
+            def stub(request: dict) -> dict:
+                requests.append(request)
+                return figure_match.make_vision_response(request, "match",
+                                                         visible=list(request["required_details"]), missing=[])
+            result = self._result(case, vision=stub)
+            selection = result.get("selection")
+            if selection and selection["id"] in case.get("wrong_ids", []):
+                approved_wrong += 1
+            if case.get("unambiguous"):
+                unambiguous_total += 1
+                if selection and selection["id"] == case.get("expected_first"):
+                    unambiguous_approved += 1
+            if requests:
+                saw_request = True
+                request = requests[0]
+                for key in ("request_id", "figure_id", "intent", "question", "purpose", "claim",
+                            "required_details", "exclusions", "aspect_ratio", "candidate", "crop", "prompt"):
+                    self.assertIn(key, request, case["id"])
+                response = figure_match.make_vision_response(request, "match", notes="ok")
+                for key in ("request_id", "figure_id", "verdict", "visible", "missing", "notes"):
+                    self.assertIn(key, response)
+        self.assertTrue(saw_request)
+        self.assertGreaterEqual(unambiguous_approved, 9)
+        self.assertEqual(unambiguous_approved, unambiguous_total)
+        self.assertEqual(approved_wrong, 0)
+
+    def test_vision_mismatch_uncertain_error_and_missing_response_never_approve(self) -> None:
+        plan = {
+            "purpose": "Identify the two rear network ports", "intent": "factual",
+            "claim": "The ports sit beside the power inlet.", "required_details": ["model:router-v3", "view:rear"],
+            "exclusions": [], "aspect_ratio": 1.5, "essential": True, "subject": "router-v3", "view": "rear",
+        }
+        candidate = {
+            "id": "rear-v3", "kind": "photo", "source": {"kind": "user", "ref": "rear.png", "rights": "approved"},
+            "model": "router-v3", "view": "rear", "width": 1600, "height": 1067,
+            "evidence": ["model:router-v3", "view:rear"], "context": "rear network ports power inlet",
+        }
+        mismatch = figure_match.select_figure(
+            plan, [candidate], vision=lambda req: figure_match.make_vision_response(req, "mismatch"))
+        self.assertEqual(mismatch["status"], "needs_review")
+        self.assertIsNone(mismatch["selection"])
+        self.assertEqual(mismatch["reason"], "vision_mismatch")
+        self.assertTrue(any(item["code"] == "vision_mismatch" for item in mismatch["rejected"]))
+
+        uncertain = figure_match.select_figure(
+            plan, [candidate], vision=lambda req: figure_match.make_vision_response(req, "uncertain"))
+        self.assertEqual(uncertain["status"], "needs_review")
+        self.assertIsNone(uncertain["selection"])
+        self.assertEqual(uncertain["reason"], "vision_uncertain")
+
+        def broken(_request):
+            raise RuntimeError("vision host unavailable")
+
+        errored = figure_match.select_figure(plan, [candidate], vision=broken)
+        self.assertEqual(errored["status"], "needs_review")
+        self.assertIsNone(errored["selection"])
+        self.assertEqual(errored["reason"], "vision_provider_error")
+
+        missing = figure_match.select_figure(plan, [candidate], vision={})
+        self.assertEqual(missing["status"], "needs_review")
+        self.assertIsNone(missing["selection"])
+        self.assertEqual(missing["reason"], "vision_response_missing")
+
+    def test_locked_binding_wins_and_unmatched_record_entries_are_harmless(self) -> None:
+        case = next(item for item in self.cases if item.get("locked_binding"))
+        result = self._result(case)
+        self.assertEqual(result["status"], "locked")
+        self.assertEqual(result["selection"]["path"], case["expected_asset"])
+        self.assertTrue(result["locked"])
+
+
+class FigureMatchProjectTests(unittest.TestCase):
+    """Package B end to end: local collection matching, storage and command receipts."""
+
+    def _project(self, tmp: str) -> project_mod.Project:
+        project = project_mod.init("match-test", directory=tmp)
+        (project.content / "10-a.md").write_text(
+            "# 章\n\nThe rear network ports sit beside the power inlet.\n\n"
+            '<figure class="figure"><img src="assets/fallback.png" alt="Rear panel">'
+            "<figcaption>Rear panel</figcaption></figure>\n",
+            encoding="utf-8",
+        )
+        _tiny_png(project.assets / "fallback.png")
+        collection = project.assets / "collections" / "local"
+        _tiny_png(collection / "rear.png", (10, 200, 10))
+        _tiny_png(collection / "wrong.png", (200, 10, 10))
+        _tiny_png(collection / "front.png", (10, 10, 200))
+        index = {
+            "candidates": [
+                {
+                    "id": "good-rear", "file": "rear.png", "kind": "photo", "model": "router-v3", "view": "rear",
+                    "subject": "router-v3", "width": 1600, "height": 1067,
+                    "evidence": ["model:router-v3", "view:rear", "ports:2"],
+                    "context": "rear panel network ports beside the power inlet",
+                    "caption": "Rear panel with two ports", "alt": "Rear panel",
+                    "rights": "approved", "license": "CC-BY", "attribution": "Local Archive",
+                },
+                {
+                    "id": "wrong-rear", "file": "wrong.png", "kind": "photo", "model": "router-v2", "view": "rear",
+                    "width": 1600, "height": 1067, "evidence": ["model:router-v2", "view:rear", "ports:2"],
+                    "context": "rear panel network ports", "rights": "approved",
+                },
+                {
+                    "id": "front-rear", "file": "front.png", "kind": "photo", "model": "router-v3", "view": "front",
+                    "width": 1600, "height": 1067, "evidence": ["model:router-v3", "view:front"],
+                    "context": "front panel lights", "rights": "approved",
+                },
+            ]
+        }
+        (collection / "collection.json").write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+        record = {
+            "schema": "pdf-master-figures/1",
+            "figures": [{
+                "id": "sec-10-fig-1", "revision": 1, "intent": "factual", "status": "draft",
+                "purpose": "Identify the two rear network ports",
+                "plan": {
+                    "question": "Which two rear ports are next to the power inlet?",
+                    "claim": "The rear network ports sit beside the power inlet.",
+                    "required_details": ["model:router-v3", "view:rear", "ports:2"],
+                    "exclusions": ["model:router-v2", "view:front"], "aspect_ratio": 1.5, "essential": True,
+                    "subject": "router-v3", "view": "rear",
+                },
+            }],
+        }
+        (project.assets / "figures.json").write_text(
+            json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        project.data["figures"] = {"collections": ["assets/collections/local"]}
+        project.save()
+        return project
+
+    def test_match_project_defers_without_vision_and_never_touches_record_or_network(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._project(tmp)
+            before = (project.assets / "figures.json").read_bytes()
+            with mock.patch("socket.socket", side_effect=AssertionError("network used")), \
+                    mock.patch("socket.create_connection", side_effect=AssertionError("network used")):
+                payload = figures_module.match_project(project)
+            self.assertEqual(payload["network_calls"], 0)
+            self.assertFalse(payload["vision"]["available"])
+            self.assertEqual(payload["policy"]["external_search"], False)
+            self.assertEqual(payload["policy"]["generation"], False)
+            self.assertEqual(payload["external_requests"], [])
+            result = payload["figures"][0]
+            self.assertEqual(result["status"], "deferred")
+            self.assertIsNone(result["selection"])
+            self.assertEqual(result["reason"], "vision_unavailable")
+            self.assertEqual(result["recommended"]["id"], "good-rear")
+            self.assertLessEqual(len(result["alternatives"]), 3)
+            rejected_ids = {item["id"] for item in result["rejected"]}
+            self.assertIn("wrong-rear", rejected_ids)
+            self.assertIn("front-rear", rejected_ids)
+            self.assertIn("figure_id", result["vision"]["request"])
+            self.assertEqual(result["vision"]["request"]["candidate"]["id"], "good-rear")
+            self.assertEqual((project.assets / "figures.json").read_bytes(), before)
+
+    def test_match_project_approves_with_vision_response_and_stores_locally(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._project(tmp)
+            before = (project.assets / "figures.json").read_bytes()
+            first = figures_module.match_project(project)
+            request = first["figures"][0]["vision"]["request"]
+            response = figure_match.make_vision_response(request, "match", visible=["model:router-v3", "view:rear"],
+                                                         missing=[], notes="Ports visible")
+            with mock.patch("socket.socket", side_effect=AssertionError("network used")), \
+                    mock.patch("socket.create_connection", side_effect=AssertionError("network used")):
+                payload = figures_module.match_project(project, vision_responses=[response])
+            result = payload["figures"][0]
+            self.assertEqual(result["status"], "approved")
+            selection = result["selection"]
+            self.assertEqual(selection["id"], "good-rear")
+            stored = result["stored"]
+            self.assertTrue(stored.startswith("assets/originals/sec-10-fig-1-"))
+            self.assertTrue((project.root / stored).is_file())
+            self.assertEqual(selection["path"], stored)
+            proposed = result["proposed_binding"]
+            self.assertEqual(proposed["asset"], stored)
+            self.assertEqual(proposed["revision"], 2)
+            self.assertEqual(proposed["source"]["license"], "CC-BY")
+            self.assertEqual(proposed["source"]["attribution"], "Local Archive")
+            self.assertEqual(proposed["status"], "approved")
+            self.assertFalse(proposed["locked"])
+            self.assertEqual(proposed["fit"], "contain")
+            self.assertEqual(proposed["focus"], [0.5, 0.5])
+            self.assertTrue(proposed["reason"])
+            self.assertEqual(proposed["history"][-1]["action"], "auto_select")
+            self.assertIn(stored, proposed["originals"])
+            self.assertEqual((project.assets / "figures.json").read_bytes(), before,
+                             "match_project must not write the binding record")
+
+    def test_locked_binding_is_preferred_and_external_requests_are_payload_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._project(tmp)
+            _tiny_png(project.assets / "originals" / "locked.png")
+            record = json.loads((project.assets / "figures.json").read_text(encoding="utf-8"))
+            record["figures"][0].update({
+                "asset": "assets/originals/locked.png", "locked": True, "status": "approved",
+                "source": {"kind": "user", "ref": "locked.png", "rights": "approved", "license": "owned",
+                           "attribution": "Human"},
+                "fit": "contain", "focus": [0.5, 0.5], "alt": "Locked", "caption": "Locked caption",
+            })
+            (project.assets / "figures.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+            locked = figures_module.match_project(project)
+            result = locked["figures"][0]
+            self.assertEqual(result["status"], "locked")
+            self.assertEqual(result["selection"]["path"], "assets/originals/locked.png")
+            self.assertNotIn("proposed_binding", result)
+
+            project.data["figures"] = {
+                "collections": ["assets/collections/local"], "external_search": True, "generation": True,
+            }
+            project.save()
+            record["figures"][0]["locked"] = False
+            (project.assets / "figures.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+            with mock.patch("socket.socket", side_effect=AssertionError("network used")), \
+                    mock.patch("socket.create_connection", side_effect=AssertionError("network used")):
+                payload = figures_module.match_project(project)
+            self.assertEqual(payload["network_calls"], 0)
+            self.assertTrue(payload["external_requests"])
+            serialized = json.dumps(payload["external_requests"])
+            self.assertNotIn(str(project.root), serialized)
+            self.assertNotIn("assets/collections", serialized)
+            search = next(item for item in payload["external_requests"] if item["kind"] == "search")
+            self.assertFalse(search["upload_files"])
+            self.assertTrue(search["query"])
+            self.assertEqual(payload["figures"][0]["status"], "deferred")
+
+    def test_figures_and_match_figures_commands(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._project(tmp)
+            argv = [sys.executable, str(SCRIPTS / "pdf_project.py"), "figures", str(project.root), "--json"]
+            proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            figures_receipt = json.loads(proc.stdout)
+            self.assertTrue(figures_receipt["ok"])
+            self.assertEqual(len(figures_receipt["figures"]), 1)
+            self.assertEqual(figures_receipt["figures"][0]["id"], "sec-10-fig-1")
+            self.assertEqual(figures_receipt["record"], "assets/figures.json")
+            argv = [sys.executable, str(SCRIPTS / "pdf_project.py"), "match-figures", str(project.root), "--json"]
+            proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            match_receipt = json.loads(proc.stdout)
+            self.assertTrue(match_receipt["ok"])
+            self.assertFalse(match_receipt["vision"]["available"])
+            self.assertEqual(match_receipt["summary"]["deferred"], 1)
+            self.assertEqual(match_receipt["network_calls"], 0)
+            request = match_receipt["figures"][0]["vision"]["request"]
+            responses_path = project.root / "validation" / "vision.json"
+            responses_path.write_text(json.dumps([figure_match.make_vision_response(request, "match")]),
+                                      encoding="utf-8")
+            argv = [sys.executable, str(SCRIPTS / "pdf_project.py"), "match-figures", str(project.root),
+                    "--vision-response", str(responses_path), "--json"]
+            proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            receipt = json.loads(proc.stdout)
+            self.assertEqual(receipt["summary"]["approved"], 1)
+            self.assertTrue(receipt["figures"][0]["proposed_binding"]["asset"].startswith("assets/originals/"))
 
 
 def hashlib_digest(data) -> str:

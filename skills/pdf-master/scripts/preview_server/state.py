@@ -63,6 +63,36 @@ def has_draft(project: Project) -> bool:
     return project.draft_pdf.is_file()
 
 
+def figures(project: Project) -> list[dict[str, Any]]:
+    """Return the read-only figure list for the preview (empty when content cannot build)."""
+    try:
+        import figure_assets
+
+        return figure_assets.preview_figures(project)
+    except Exception:  # noqa: BLE001 - preview must keep working without a buildable project
+        return []
+
+
+def draft_digest(project: Project) -> str:
+    """Return the digest of the draft the preview is showing."""
+    try:
+        import figure_assets
+
+        return figure_assets.current_draft_digest(project)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def page_dpi() -> int:
+    """Return the DPI used by the rendered page PNGs so bounds scale correctly."""
+    try:
+        from pdfm import preview as preview_module
+
+        return int(preview_module.DEFAULT_DPI)
+    except Exception:  # noqa: BLE001
+        return 110
+
+
 def collect_state(project: Project) -> dict[str, Any]:
     """Return the payload served by ``GET /api/state``."""
     annotations = store.summary(project)

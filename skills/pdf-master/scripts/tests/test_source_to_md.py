@@ -255,7 +255,38 @@ class SourceToMdTests(unittest.TestCase):
         self.assertEqual(manifest["pages_without_text"], [])
         self.assertEqual(manifest["assets"][0]["file"], "image_1.png")
         self.assertEqual(manifest["assets"][0]["page"], 1)
+        asset = manifest["assets"][0]
+        self.assertEqual(asset["source_page"], 1)
+        self.assertEqual(len(asset["bbox"]), 4)
+        self.assertIsInstance(asset["caption"], str)
+        self.assertIsInstance(asset["context"], str)
         self.assertEqual(manifest["source_path"], os.path.abspath(str(self.pdf)))
+
+    def test_pdf_image_records_caption_and_context_for_figures(self):
+        import fitz
+
+        path = self.fixtures / "captioned.pdf"
+        document = fitz.open()
+        page = document.new_page()
+        page.insert_text((72, 80), "System Overview", fontsize=18, fontname="helv")
+        page.insert_text((72, 105), "The camera board is mounted behind the front panel.", fontsize=11, fontname="helv")
+        page.insert_image(fitz.Rect(72, 125, 372, 325), stream=make_image_bytes(size=(300, 200)))
+        page.insert_text((72, 350), "Figure 1: Camera board layout", fontsize=10, fontname="helv")
+        document.save(str(path))
+        document.close()
+
+        out_dir, code, receipt = self.convert("pdf_caption", [path])
+        self.assertEqual(code, 0)
+        self.assertTrue(receipt["ok"])
+        manifest = json.loads((out_dir / "captioned.manifest.json").read_text(encoding="utf-8"))
+        asset = manifest["assets"][0]
+        self.assertEqual(asset["caption"], "Figure 1: Camera board layout")
+        self.assertIn("camera board", asset["context"])
+        self.assertEqual(asset["source_page"], 1)
+        self.assertEqual(len(asset["bbox"]), 4)
+        # Extracted assets remain documented in markdown exactly as before.
+        text = (out_dir / "captioned.md").read_text(encoding="utf-8")
+        self.assertIn("![image 1 (page 1)](captioned_files/image_1.png)", text)
 
     def test_pdf_rerun_is_idempotent(self):
         out_dir = self.out_dir("pdf_rerun")

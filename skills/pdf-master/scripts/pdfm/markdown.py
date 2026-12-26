@@ -209,13 +209,18 @@ def render(
     return result
 
 
-def read_partial(content_dir: Path, reference: str, source: str) -> str:
-    """Read an included partial from ``content/_partials``."""
+def resolve_partial(content_dir: Path, reference: str, source: str) -> Path:
+    """Resolve an included partial to a file under ``content/_partials``."""
     name = reference.strip()
     if not re.match(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$", name) or ".." in name:
         fail("include_invalid", f"{source}: include target '{name}' has an unsafe path.")
     base = content_dir / "_partials"
     for candidate in (base / name, base / f"{name}.html", base / f"{name}.md"):
         if candidate.is_file():
-            return candidate.read_text(encoding="utf-8")
+            return candidate
     fail("include_not_found", f"{source}: include target '{name}' was not found under content/_partials/.")
+
+
+def read_partial(content_dir: Path, reference: str, source: str) -> str:
+    """Read an included partial from ``content/_partials``."""
+    return resolve_partial(content_dir, reference, source).read_text(encoding="utf-8")

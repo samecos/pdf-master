@@ -16,9 +16,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import browser, builder, checks_dom, checks_pdf, checks_static, pagemap, postprocess, preview, tokens as tokens_module
+from . import browser, builder, checks_dom, checks_pdf, checks_static, figure_measure, pagemap, postprocess, preview, tokens as tokens_module, vocabulary
 from .errors import EXIT_CHECK_FAILED, PdfmError, fail
-from .project import Project, snapshot
+from .project import Project, backup_target, snapshot
 
 REPORT_SCHEMA = "pdf-master-report/1"
 RENDER_SCHEMA = "pdf-master-render/1"
@@ -35,6 +35,172 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _canonical(payload: Any) -> bytes:
+    """Return the canonical JSON bytes of a payload."""
+    return json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def render_settings(watermark: str | None = None) -> dict[str, Any]:
+    """Return the canonical render settings that change the draft."""
+    return {"watermark": watermark or None}
+
+
+def bind_inputs(record: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    """Bind a source record to render settings.
+
+    The source digest is shared by every render variant of one revision; the
+    render digest also covers the settings, so a watermarked and an unmarked
+    draft of the same sources carry different render digests.
+    """
+    bound: dict[str, Any] = {
+        "schema": builder.INPUT_SCHEMA,
+        "source": record["source"],
+        "render": "sha256:" + hashlib.sha256(
+            _canonical({"schema": builder.INPUT_SCHEMA, "source": record["source"], "settings": settings})
+        ).hexdigest(),
+        "settings": settings,
+    }
+    if "files" in record:
+        bound["files"] = record["files"]
+    return bound
+
+
+def _is_source_record(record: Any) -> bool:
+    """Return True when a build record is versioned and its digest matches its file list."""
+    if not isinstance(record, dict) or record.get("schema") != builder.INPUT_SCHEMA:
+        return False
+    if not isinstance(record.get("files"), list):
+        return False
+    try:
+        return builder.source_digest(record["files"]) == record.get("source")
+    except (TypeError, ValueError):
+        return False
+
+
+def _is_bound_record(record: Any) -> bool:
+    """Return True when a bound record is versioned and its render digest matches source and settings."""
+    if not isinstance(record, dict) or record.get("schema") != builder.INPUT_SCHEMA:
+        return False
+    if not isinstance(record.get("source"), str) or not isinstance(record.get("settings"), dict):
+        return False
+    try:
+        return bind_inputs({"source": record["source"]}, record["settings"])["render"] == record.get("render")
+    except (TypeError, ValueError):
+        return False
+
+
+def _current_inputs(project: Project) -> dict[str, Any] | None:
+    """Resolve the project's inputs now; ``None`` when the project no longer resolves."""
+    try:
+        return builder.resolve_inputs(project)
+    except PdfmError:
+        return None
+
+
+def _changed_paths(recorded: list[dict[str, Any]], current: dict[str, Any] | None,
+                   project: Project) -> list[dict[str, Any]]:
+    """Return the input paths that differ between a recorded list and the project now."""
+    before: dict[tuple[str, str], str | None] = {}
+    for entry in recorded:
+        if isinstance(entry, dict):
+            before[(str(entry.get("kind")), str(entry.get("path")))] = entry.get("sha256")
+    changes: list[dict[str, Any]] = []
+    if current is None:
+        # The project no longer resolves: compare what was recorded with what is on disk.
+        for (kind, path), digest in before.items():
+            if path.startswith("pdfm/"):
+                continue
+            file = project.root / path
+            if kind == "theme":
+                try:
+                    now: str | None = builder.theme_digest(project)
+                except PdfmError:
+                    now = None
+            elif kind == "metadata":
+                now = builder.metadata_digest(project) if file.is_file() else None
+            else:
+                now = builder.file_digest(file) if file.is_file() else None
+            if now == digest:
+                continue
+            gone = now is None or (kind == "theme" and not file.is_file())
+            changes.append({"kind": kind, "path": path, "change": "missing" if gone else "modified"})
+        if not changes:
+            changes.append({"kind": "project", "path": ".", "change": "unresolved"})
+        return sorted(changes, key=lambda item: item["path"])
+    after = {(entry["kind"], entry["path"]): entry["sha256"] for entry in current["files"]}
+    for key in sorted(set(before) | set(after)):
+        if key not in after:
+            change = "removed"
+        elif key not in before:
+            change = "added"
+        elif before[key] == after[key]:
+            continue
+        else:
+            change = "missing" if after[key] is None else "modified"
+        changes.append({"kind": key[0], "path": key[1], "change": change})
+    return changes
+
+
+def _require_current_inputs(project: Project, record: dict[str, Any]) -> dict[str, Any]:
+    """Fail with ``inputs_stale`` unless the project still resolves to the recorded revision."""
+    current = _current_inputs(project)
+    if current is not None and current["source"] == record["source"]:
+        return current
+    changed = _changed_paths(record["files"], current, project)
+    fail(
+        "inputs_stale",
+        "Project inputs changed after the last verification.",
+        hint="Re-run pdf_project.py quick-verify, then publish again.",
+        details={"changed": changed[:50], "changed_total": len(changed), "next": "quick-verify"},
+    )
+
+
+def input_issues(project: Project, manifest: dict[str, Any], render: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Return blocking issues when the checked draft is not bound to the project's current inputs.
+
+    A check alone cannot attach new source evidence to an old rendering: the
+    build and the render must both carry the versioned record, and the project
+    must still resolve to the revision they recorded.
+    """
+    build_record = manifest.get("inputs")
+    render_record = (render or {}).get("inputs")
+    if not _is_source_record(build_record) or not _is_bound_record(render_record):
+        return [vocabulary.issue(
+            "inputs_unverified",
+            "The build or the render carries no versioned input record.",
+            hint="Re-run pdf_project.py quick-verify to bind the draft to its inputs.",
+        )]
+    if build_record["source"] != render_record["source"]:
+        return [vocabulary.issue(
+            "inputs_stale",
+            "The draft was rendered from a different build than the current manifest.",
+            hint="Re-run pdf_project.py quick-verify.",
+        )]
+    current = _current_inputs(project)
+    if current is not None and current["source"] == build_record["source"]:
+        return []
+    changed = _changed_paths(build_record["files"], current, project)
+    record = vocabulary.issue(
+        "inputs_stale",
+        f"Project inputs changed after the build: {', '.join(item['path'] for item in changed[:8])}.",
+        hint="Re-run pdf_project.py quick-verify; a check alone cannot verify an old rendering against new sources.",
+    )
+    record["changed"] = changed[:50]
+    return [record]
+
+
+def inputs_status(project: Project, report: dict[str, Any] | None) -> dict[str, Any]:
+    """Return the input-binding state of a report: ``current``, ``stale`` or ``unverified``."""
+    record = (report or {}).get("inputs")
+    if not (_is_source_record(record) and _is_bound_record(record)):
+        return {"state": "unverified"}
+    current = _current_inputs(project)
+    if current is not None and current["source"] == record["source"]:
+        return {"state": "current"}
+    changed = _changed_paths(record["files"], current, project)
+    return {"state": "stale", "changed": changed[:50], "changed_total": len(changed)}
 
 
 def environment(browser_label: str | None = None) -> dict[str, Any]:
@@ -130,9 +296,16 @@ def render_draft(project: Project, watermark: str | None = None) -> dict[str, An
         ranges=ranges, tokens=tokens, document=manifest["document"], labels=labels,
         theme_dir=project.theme, language=language, watermark=watermark,
     )
+    figure_geometry: dict[str, Any] | None = None
+    if manifest.get("figures"):
+        spans = {entry["section"]["id"]: (entry["start"], entry["end"]) for entry in ranges}
+        measured = figure_measure.measure_figures(project.draft_pdf, manifest["figures"], project, spans)
+        figure_geometry = figure_measure.record_geometry(project, manifest, measured)
+
     result = {
         "schema": RENDER_SCHEMA,
         "rendered": _now(),
+        "inputs": bind_inputs(manifest["inputs"], render_settings(watermark)),
         "pdf": project.rel(project.draft_pdf),
         "sha256": sha256(project.draft_pdf),
         "pages": pages,
@@ -143,6 +316,7 @@ def render_draft(project: Project, watermark: str | None = None) -> dict[str, An
         "advisories": advisories,
         "browser": first.get("browser", ""),
         "postprocess": receipt,
+        "figure_geometry": figure_geometry,
         "environment": environment(first["browser"]),
     }
     (project.build / "page_map.json").write_text(
@@ -198,13 +372,19 @@ def run_checks(project: Project, stages: tuple[str, ...] = ("static", "dom", "pd
         errors, warnings = _split(found)
         stage_status[stage] = {"errors": len(errors), "warnings": len(warnings)}
         issues.extend(found)
-    errors, warnings = _split(issues)
     complete = all(stage in stages for stage in ("static", "dom", "pdf"))
+    bound: dict[str, Any] | None = None
+    if complete:
+        issues.extend(input_issues(project, manifest, render))
+        if _is_source_record(manifest.get("inputs")) and _is_bound_record((render or {}).get("inputs")):
+            bound = bind_inputs(manifest["inputs"], render["inputs"]["settings"])
+    errors, warnings = _split(issues)
     report = {
         "schema": REPORT_SCHEMA,
         "generated": _now(),
         "status": "failed" if errors else "passed",
         "complete": complete,
+        "inputs": bound,
         "stages": stage_status,
         "errors": errors,
         "warnings": warnings,
@@ -222,6 +402,7 @@ def run_checks(project: Project, stages: tuple[str, ...] = ("static", "dom", "pd
 
 def quick_verify(project: Project, with_preview: bool = True, watermark: str | None = None) -> dict[str, Any]:
     """Build, check, render a draft and preview it in one deterministic command."""
+    before = builder.resolve_inputs(project)
     manifest = builder.build(project)
     issues = checks_static.run(project, manifest)
     stage_status: dict[str, Any] = {}
@@ -250,12 +431,22 @@ def quick_verify(project: Project, with_preview: bool = True, watermark: str | N
         if with_preview:
             preview_receipt = preview.build(project, labels=render["labels"])
 
+    bound: dict[str, Any] | None = None
+    if failed_step is None and render is not None:
+        after = builder.resolve_inputs(project)
+        revisions = {before["source"], manifest["inputs"]["source"], render["inputs"]["source"], after["source"]}
+        if len(revisions) != 1:
+            fail("inputs_changed_during_build", "Project inputs changed while quick-verify was running.",
+                 hint="Nothing was published. Re-run quick-verify once the project is stable.")
+        bound = bind_inputs(after, render_settings(watermark))
+
     report = {
         "schema": REPORT_SCHEMA,
         "generated": _now(),
         "status": "failed" if failed_step else "passed",
         "complete": True,
         "failed_step": failed_step,
+        "inputs": bound,
         "stages": stage_status,
         "errors": errors,
         "warnings": warnings,
@@ -272,8 +463,87 @@ def quick_verify(project: Project, with_preview: bool = True, watermark: str | N
     return _write_report(project, report)
 
 
+def permission_flags(permissions: list[str]) -> int:
+    """Return the PyMuPDF permission bitmask for the named permissions."""
+    import fitz
+
+    flags = 0
+    for name in permissions:
+        attr = postprocess.PERMISSIONS.get(name)
+        if attr is None:
+            fail("unknown_permission", f"Unknown PDF permission '{name}'.",
+                 hint="Allowed: " + ", ".join(sorted(postprocess.PERMISSIONS)))
+        flags |= int(getattr(fitz, attr))
+    return flags
+
+
+def encryption_passwords(*, require_user: bool) -> tuple[str, str]:
+    """Read the owner (and optionally required user) passwords from the environment."""
+    owner = os.environ.get("PDF_MASTER_OWNER_PASSWORD") or ""
+    user = os.environ.get("PDF_MASTER_USER_PASSWORD") or ""
+    missing = []
+    if not owner:
+        missing.append("PDF_MASTER_OWNER_PASSWORD")
+    if require_user and not user:
+        missing.append("PDF_MASTER_USER_PASSWORD")
+    if missing:
+        fail(
+            "encryption_password_missing",
+            "Encryption requires " + " and ".join(missing) + " in the environment.",
+            hint="Export the password(s) in the harness environment; passwords are never accepted on the command line.",
+            details={"missing": missing},
+        )
+    return owner, user
+
+
+def _scrub(text: str, *secrets: str) -> str:
+    for secret in secrets:
+        if secret:
+            text = text.replace(secret, "***")
+    return text
+
+
+def encrypt_pdf(source: Path, target: Path, *, permissions: list[str], require_user: bool = False) -> None:
+    """Save an AES-256 encrypted copy of ``source`` at ``target``.
+
+    With ``require_user`` the PDF needs an open password, so both environment
+    passwords are required; without it the file opens without a password and
+    the owner password only protects the permissions (legacy owner-only mode).
+    """
+    import fitz
+
+    owner, user = encryption_passwords(require_user=require_user)
+    flags = permission_flags(permissions)
+    try:
+        with fitz.open(source) as doc:
+            doc.save(str(target), garbage=4, deflate=True, encryption=fitz.PDF_ENCRYPT_AES_256,
+                     owner_pw=owner, user_pw=user, permissions=flags)
+    except PdfmError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - scrub credentials from any failure text
+        message = _scrub(f"{type(exc).__name__}: {str(exc)[:160]}", owner, user)
+        fail("save_failed", f"Could not write the encrypted PDF: {message}",
+             hint="Close any viewer that has the output open and retry.")
+
+
+def _write_delivery(draft: Path, target: Path, encryption: dict[str, Any] | None) -> None:
+    """Write the deliverable for a verified draft: a copy, or an AES-256 encrypted save."""
+    if not encryption:
+        shutil.copy2(draft, target)
+        return
+    encrypt_pdf(draft, target,
+                permissions=list(encryption.get("permissions", ["print", "accessibility"])),
+                require_user=False)
+
+
 def publish(project: Project, encryption: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Promote the verified draft into ``exports/`` with a delivery receipt."""
+    """Promote the verified draft into ``exports/`` with a delivery receipt.
+
+    Publication requires a complete passing report whose draft digest and
+    versioned input record both still match the project. The deliverable and the
+    source snapshot are staged from that one revision and checked again before
+    they are committed, so a conflict leaves the previous release intact.
+    """
     if not project.report_path.is_file():
         fail("report_missing", "validation/report.json does not exist.",
              hint="Run pdf_project.py quick-verify and pass its gates before publishing.")
@@ -287,53 +557,68 @@ def publish(project: Project, encryption: dict[str, Any] | None = None) -> dict[
     draft = project.draft_pdf
     if not draft.is_file():
         fail("draft_missing", "build/draft.pdf does not exist.")
-    current = sha256(draft)
-    if (report.get("pdf") or {}).get("sha256") != current:
+    if (report.get("pdf") or {}).get("sha256") != sha256(draft):
         fail("draft_stale", "The draft changed after the last verification.",
              hint="Re-run pdf_project.py quick-verify before publishing.")
+    record = report.get("inputs")
+    if not (_is_source_record(record) and _is_bound_record(record)):
+        fail("inputs_unverified", "The latest report carries no versioned input record.",
+             hint="Re-run pdf_project.py quick-verify before publishing.")
+    _require_current_inputs(project, record)
 
-    project.exports.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    staging = project.build / "publish-staging" / f"{stamp}-{os.getpid()}"
+    index = 2
+    while staging.exists():
+        staging = project.build / "publish-staging" / f"{stamp}-{os.getpid()}-{index}"
+        index += 1
+    staged_export = staging / "export"
+    staged_backup = staging / "backup"
+    backup = backup_target(project, "publish")
     target = project.exports / f"{project.slug}.pdf"
-    if encryption:
-        import fitz
-
-        owner = os.environ.get("PDF_MASTER_OWNER_PASSWORD") or ""
-        if not owner:
-            fail("encryption_password_missing",
-                 "Encryption requires PDF_MASTER_OWNER_PASSWORD in the environment.")
-        flags = 0
-        for name in encryption.get("permissions", ["print", "accessibility"]):
-            attr = postprocess.PERMISSIONS.get(name)
-            if attr is None:
-                fail("unknown_permission", f"Unknown PDF permission '{name}'.")
-            flags |= getattr(fitz, attr)
-        with fitz.open(draft) as doc:
-            doc.save(str(target), garbage=4, deflate=True, encryption=fitz.PDF_ENCRYPT_AES_256,
-                     owner_pw=owner, user_pw=os.environ.get("PDF_MASTER_USER_PASSWORD") or "",
-                     permissions=flags)
-    else:
-        shutil.copy2(draft, target)
-    backup = snapshot(project, "publish")
-    receipt = {
-        "schema": DELIVERY_SCHEMA,
-        "published": _now(),
-        "pdf": project.rel(target),
-        "sha256": sha256(target),
-        "bytes": target.stat().st_size,
-        "pages": (report.get("pdf") or {}).get("pages"),
-        "title": project.document.get("title"),
-        "encrypted": bool(encryption),
-        "encryption_note": (
-            "No user password is set: the file opens without a password, but editing and extraction "
-            "follow the permission flags. Set PDF_MASTER_USER_PASSWORD to require one."
-            if encryption and not os.environ.get("PDF_MASTER_USER_PASSWORD") else None
-        ) if encryption else None,
-        "report": project.rel(project.report_path),
-        "backup": project.rel(backup),
-        "environment": report.get("environment", {}),
-    }
-    (project.exports / f"{project.slug}.delivery.json").write_text(
-        json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    receipt_path = project.exports / f"{project.slug}.delivery.json"
+    try:
+        staged_export.mkdir(parents=True)
+        _write_delivery(draft, staged_export / target.name, encryption)
+        snapshot(project, target=staged_backup)
+        # Check again before committing: a conflict leaves the previous release intact.
+        _require_current_inputs(project, record)
+        staged_data = json.loads((staged_backup / "project.json").read_text(encoding="utf-8"))
+        if builder.resolve_inputs(Project(root=staged_backup, data=staged_data))["source"] != record["source"]:
+            fail("inputs_stale", "The staged source snapshot does not match the verified revision.",
+                 hint="Re-run pdf_project.py quick-verify, then publish again.",
+                 details={"next": "quick-verify"})
+        staged_pdf = staged_export / target.name
+        receipt = {
+            "schema": DELIVERY_SCHEMA,
+            "published": _now(),
+            "pdf": project.rel(target),
+            "sha256": sha256(staged_pdf),
+            "bytes": staged_pdf.stat().st_size,
+            "pages": (report.get("pdf") or {}).get("pages"),
+            "title": project.document.get("title"),
+            "encrypted": bool(encryption),
+            "encryption_note": (
+                "No user password is set: the file opens without a password, but editing and extraction "
+                "follow the permission flags. Set PDF_MASTER_USER_PASSWORD to require one."
+                if encryption and not os.environ.get("PDF_MASTER_USER_PASSWORD") else None
+            ) if encryption else None,
+            "inputs": {key: record[key] for key in ("schema", "source", "render", "settings")},
+            "assets": [{"path": entry["path"], "sha256": entry["sha256"]}
+                       for entry in record["files"] if entry["kind"] == "asset"],
+            "report": project.rel(project.report_path),
+            "backup": project.rel(backup),
+            "environment": report.get("environment", {}),
+        }
+        (staged_export / receipt_path.name).write_text(
+            json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        # Commit: the deliverable first (the likeliest failure), then the snapshot, then the receipt.
+        project.exports.mkdir(parents=True, exist_ok=True)
+        os.replace(staged_pdf, target)
+        shutil.move(str(staged_backup), str(backup))
+        os.replace(staged_export / receipt_path.name, receipt_path)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     return receipt
 
 

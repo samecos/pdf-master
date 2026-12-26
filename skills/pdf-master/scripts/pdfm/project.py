@@ -258,10 +258,21 @@ def init(
     return project
 
 
-def snapshot(project: Project, label: str = "") -> Path:
-    """Copy authored state (content, theme, assets, project.json) into backup/."""
+def backup_target(project: Project, label: str = "") -> Path:
+    """Return a fresh, unused backup directory path without creating it."""
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    target = project.backup / (f"{stamp}-{label}" if label else stamp)
+    stem = f"{stamp}-{label}" if label else stamp
+    target = project.backup / stem
+    index = 2
+    while target.exists():
+        target = project.backup / f"{stem}-{index}"
+        index += 1
+    return target
+
+
+def snapshot(project: Project, label: str = "", target: Path | None = None) -> Path:
+    """Copy authored state (content, theme, assets, project.json) into backup/ or an explicit target."""
+    target = target or backup_target(project, label)
     target.mkdir(parents=True, exist_ok=True)
     for name in ("content", "theme", "assets"):
         src = project.root / name

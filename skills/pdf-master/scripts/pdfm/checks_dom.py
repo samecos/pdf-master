@@ -59,6 +59,7 @@ PROBE_JS = r"""
   const hasDirectText = (el) => Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim().length > 0);
   const inBleed = (el) => !!el.closest('figure.bleed, [data-role="fullbleed"], [data-role="cover"]');
   const skipTags = ['script', 'style', 'br', 'wbr', 'thead', 'tbody', 'tfoot', 'tr'];
+  const textBoxes = [];
   const smallPrint = ['small', 'caption', 'note', 'source', 'kicker', 'section-number', 'section-kicker',
     'cover-kicker', 'cover-meta', 'signature-label', 'kpi-label', 'kpi-delta', 'unit', 'tag', 'badge', 'toc-page'];
 
@@ -124,7 +125,34 @@ PROBE_JS = r"""
       if (style.breakInside === 'avoid' && r.height > cfg.pageContentPx - 2 && !['section', 'main', 'body', 'html'].includes(tag)) {
         out.push(Object.assign({ code: 'unbreakable_too_tall', value: Math.round(r.height) }, rec));
       }
+      if (tag !== 'svg' && !el.closest('svg') && r.width > 0 && r.height > 0 && style.visibility !== 'hidden'
+          && el.textContent.trim().length > 0) {
+        const hiddenX = ['hidden', 'clip'].includes(style.overflowX) && el.scrollWidth - el.clientWidth > 2;
+        const hiddenY = ['hidden', 'clip'].includes(style.overflowY) && el.scrollHeight - el.clientHeight > 2;
+        if (hiddenX || hiddenY) {
+          out.push(Object.assign({ code: 'text_clipped', value: Math.round(Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight)) }, rec));
+        }
+      }
+      if (hasDirectText(el) && r.width > 0 && r.height > 0 && style.visibility !== 'hidden' && px(style.opacity) > 0.05
+          && style.position !== 'absolute' && style.position !== 'fixed') {
+        textBoxes.push({ el, r, selector: rec.selector, tag });
+      }
     }
+    for (let i = 0; i < textBoxes.length; i++) {
+      for (let j = i + 1; j < textBoxes.length; j++) {
+        const a = textBoxes[i], b = textBoxes[j];
+        if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+        const ix = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+        const iy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+        if (ix <= 1.5 || iy <= 1.5) continue;
+        const area = ix * iy;
+        const smaller = Math.min(a.r.width * a.r.height, b.r.width * b.r.height);
+        if (area > 0.3 * smaller && area > 12) {
+          out.push({ code: 'text_overlap', section: info, selector: a.selector + ' | ' + b.selector, tag: a.tag, value: Math.round(area) });
+        }
+      }
+    }
+    textBoxes.length = 0;
   }
   return out;
 }
@@ -140,6 +168,8 @@ SEVERITY = {
     "image_resolution_warning": "warning",
     "image_broken": "error",
     "unbreakable_too_tall": "error",
+    "text_clipped": "error",
+    "text_overlap": "error",
 }
 MESSAGES = {
     "overflow_x": "Element extends {value}px beyond the content column.",
@@ -151,12 +181,16 @@ MESSAGES = {
     "image_resolution_warning": "Image renders at {value} dpi, below the configured minimum.",
     "image_broken": "Image failed to load.",
     "unbreakable_too_tall": "Unbreakable block is {value}px tall, taller than the page content box.",
+    "text_clipped": "Text is clipped by an overflow clip ({value}px of content is hidden).",
+    "text_overlap": "Two text elements overlap ({value}px²).",
 }
 HINTS = {
     "overflow_x": "Narrow the block, reduce columns, or use a smaller data-size.",
     "low_contrast": "Adjust the colour tokens or the surface behind the text.",
     "image_low_resolution": "Export the image at a larger pixel size.",
     "unbreakable_too_tall": "Split the block or remove the keep/avoid-break constraint.",
+    "text_clipped": "Remove the fixed size or the overflow clip so the text can flow.",
+    "text_overlap": "Separate the elements; overlapping text is illegible.",
 }
 
 
@@ -189,6 +223,11 @@ def run(project: Project, manifest: dict[str, Any]) -> list[dict[str, Any]]:
     sections = {s["index"]: s for s in manifest["sections"]}
     with open_page(project.document_html, print_media=True) as (page, _spec):
         findings = page.evaluate(PROBE_JS, config)
+    return _records(findings, sections)
+
+
+def _records(findings: list[dict[str, Any]], sections: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Turn raw probe findings into checker issues."""
     issues: list[dict[str, Any]] = []
     for finding in _drop_ancestors(findings):
         section = sections.get(finding["section"]["index"], {})

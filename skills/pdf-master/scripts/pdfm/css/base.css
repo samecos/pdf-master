@@ -49,6 +49,8 @@ body {
   margin-bottom: var(--space-block);
   padding-bottom: var(--space-block);
   border-bottom: 0.5pt solid var(--color-rule);
+  break-after: avoid;
+  text-align: left;
 }
 .section-number,
 .section-kicker {
@@ -70,6 +72,7 @@ body {
   color: var(--color-ink);
   margin: 0 0 var(--space-unit);
   break-after: avoid;
+  text-wrap: balance;
 }
 h2, h3, h4, h5, h6 {
   font-family: var(--font-heading);
@@ -159,9 +162,14 @@ th[data-align="right"], td[data-align="right"], th.num, td.num { text-align: rig
 th[data-align="center"], td[data-align="center"] { text-align: center; }
 
 /* -- figures ------------------------------------------------------------- */
-figure.figure { margin: var(--space-block) 0; break-inside: avoid; text-align: center; }
-figure.figure img, figure.figure svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
-figure.figure figcaption { margin-top: var(--space-unit); font-size: var(--fs-caption); line-height: 1.4; color: var(--color-ink-muted); text-align: center; }
+/* Figures share the text column's left edge: heading, image and caption sit on one grid. */
+figure.figure { margin: var(--space-block) 0; break-inside: avoid; break-before: avoid; text-align: left; }
+figure.figure img, figure.figure svg { display: block; margin: 0; max-width: 100%; height: auto; }
+/* Bound figures default to contain; cover/crop rules are generated from assets/figures.json. */
+figure.figure[data-pdfm-figure-fit="contain"] img { object-fit: contain; }
+figure.figure figcaption { margin-top: var(--space-unit); font-size: var(--fs-caption); line-height: 1.4; color: var(--color-ink-muted); text-align: left; }
+/* The paragraph that introduces a figure states its claim; keep the two together. */
+.section-body > p:has(+ figure.figure) { break-after: avoid; }
 figure[data-size="small"] img, figure[data-size="small"] svg { max-width: 35%; }
 figure[data-size="medium"] img, figure[data-size="medium"] svg { max-width: 55%; }
 figure[data-size="large"] img, figure[data-size="large"] svg { max-width: 80%; }
@@ -188,11 +196,19 @@ figure.bleed img, figure.bleed svg { max-width: none; width: 100%; }
   background: var(--cover-bg);
   color: var(--cover-ink);
 }
-.cover-inner { display: flex; flex-direction: column; justify-content: space-between; flex: 1 1 auto; }
+.cover-inner { display: flex; flex-direction: column; justify-content: space-between; flex: 1 1 auto; text-align: left; }
 .cover-logo { max-height: 18mm; max-width: 45%; margin-bottom: var(--space-block); }
 .cover-kicker { font-family: var(--font-heading); font-size: var(--fs-kicker); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-accent); margin: 0; }
-.section-title.cover-title { font-size: var(--fs-cover); line-height: 1.18; color: var(--cover-ink); margin: 0 0 var(--space-block); }
-.cover-subtitle { font-size: var(--fs-lead); line-height: 1.55; color: var(--cover-ink); opacity: 0.86; margin: 0 0 var(--space-block); }
+.section-title.cover-title {
+  font-size: var(--fs-cover);
+  line-height: 1.18;
+  color: var(--cover-ink);
+  margin: 0 0 var(--space-block);
+  text-wrap: balance;
+}
+.cover-subtitle { font-size: var(--fs-lead); line-height: 1.55; color: var(--cover-ink); opacity: 0.86; margin: var(--space-unit) 0 var(--space-block); text-wrap: pretty; }
+.cover-figure { margin: 0 0 var(--space-section); }
+.cover-image { display: block; width: 100%; height: auto; max-height: 125mm; object-fit: cover; }
 .cover-meta { font-size: var(--fs-small); color: var(--cover-ink); opacity: 0.78; margin: 0; }
 .cover-rule { width: 28mm; height: 2.5pt; background: var(--color-accent); margin: 0 0 var(--space-block); }
 

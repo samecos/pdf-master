@@ -1,0 +1,1867 @@
+{
+  "schema": "pdf-master-figure-choices/1",
+  "description": "Offline labeled figure choices: wrong models, wrong views, duplicates and missing evidence.",
+  "cases": [
+    {
+      "id": "factual-rear-v3-unambiguous",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "candidates": [
+        {
+          "id": "rear-v3-user",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "rear-v3-user.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "rear-v3-collection",
+          "kind": "photo",
+          "source": {
+            "kind": "collection",
+            "ref": "collection/rear-collection.png",
+            "rights": "approved",
+            "license": "CC-BY",
+            "attribution": "Acme Archive"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "front-v3",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "front-v3.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "front",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:front"
+          ],
+          "context": "front panel indicator lights",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "rear-v2",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "rear-v2.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v2",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v2",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": "rear-v3-user",
+      "expected_status": "deferred",
+      "wrong_ids": [
+        "front-v3",
+        "rear-v2"
+      ]
+    },
+    {
+      "id": "factual-wrong-models",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Show the Model V4 handheld unit from the front",
+        "intent": "factual",
+        "claim": "The Model V4 front panel carries the status display.",
+        "required_details": [
+          "model:unit-v4",
+          "view:front",
+          "display:on"
+        ],
+        "exclusions": [
+          "model:unit-v3"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "unit-v4",
+        "view": "front"
+      },
+      "candidates": [
+        {
+          "id": "v4-front",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "v4-front.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "unit-v4",
+          "view": "front",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:unit-v4",
+            "view:front",
+            "display:on"
+          ],
+          "context": "Model V4 front panel status display",
+          "caption": "Model V4 front",
+          "subject": "unit-v4"
+        },
+        {
+          "id": "v3-front",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "v3-front.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "unit-v3",
+          "view": "front",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:unit-v3",
+            "view:front",
+            "display:on"
+          ],
+          "context": "Model V3 front panel",
+          "caption": "Rear panel with two network ports",
+          "subject": "unit-v3"
+        },
+        {
+          "id": "v2-front",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "v2-front.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "unit-v2",
+          "view": "front",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:unit-v2",
+            "view:front",
+            "display:on"
+          ],
+          "context": "Model V2 front panel",
+          "caption": "Rear panel with two network ports",
+          "subject": "unit-v2"
+        }
+      ],
+      "expected_first": "v4-front",
+      "expected_status": "deferred",
+      "wrong_ids": [
+        "v3-front",
+        "v2-front"
+      ]
+    },
+    {
+      "id": "factual-wrong-views",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "candidates": [
+        {
+          "id": "rear-view",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "rear-view.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear view network ports power inlet",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "front-view",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "front-view.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "front",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:front"
+          ],
+          "context": "front view",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "top-view",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "top-view.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "top",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:top"
+          ],
+          "context": "top view",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": "rear-view",
+      "expected_status": "deferred",
+      "wrong_ids": [
+        "front-view",
+        "top-view"
+      ]
+    },
+    {
+      "id": "factual-duplicate-correct",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "candidates": [
+        {
+          "id": "dup-a",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "dup-a.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports",
+          "visual_hash": "rear-visual-1"
+        },
+        {
+          "id": "dup-b",
+          "kind": "photo",
+          "source": {
+            "kind": "collection",
+            "ref": "collection/dup-b.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports",
+          "visual_hash": "rear-visual-1",
+          "duplicate_of": "dup-a"
+        },
+        {
+          "id": "dup-c",
+          "kind": "photo",
+          "source": {
+            "kind": "collection",
+            "ref": "collection/dup-c.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports",
+          "visual_hash": "rear-visual-1"
+        },
+        {
+          "id": "dup-front",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "dup-front.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "front",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:front"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": "dup-a",
+      "expected_status": "deferred",
+      "wrong_ids": [
+        "dup-front"
+      ]
+    },
+    {
+      "id": "factual-duplicate-wrong",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "candidates": [
+        {
+          "id": "good-rear",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "good-rear.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "dup-wrong-model",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "dup-wrong-model.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v2",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v2",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports",
+          "visual_hash": "wrong-v2"
+        },
+        {
+          "id": "dup-wrong-model-copy",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "dup-wrong-model-copy.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v2",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v2",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports",
+          "duplicate_of": "dup-wrong-model"
+        },
+        {
+          "id": "dup-wrong-view",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "dup-wrong-view.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "top",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:top"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": "good-rear",
+      "expected_status": "deferred",
+      "wrong_ids": [
+        "dup-wrong-model",
+        "dup-wrong-model-copy",
+        "dup-wrong-view"
+      ]
+    },
+    {
+      "id": "factual-missing-evidence-defer",
+      "unambiguous": false,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "candidates": [
+        {
+          "id": "partial-rear",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "partial-rear.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": null,
+      "expected_status": "needs_review",
+      "wrong_ids": []
+    },
+    {
+      "id": "factual-ambiguous-claim",
+      "unambiguous": false,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The accompanying panel diagram explains the port layout.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear",
+        "ambiguous": true
+      },
+      "candidates": [
+        {
+          "id": "cand-a",
+          "kind": "photo",
+          "source": {
+            "kind": "collection",
+            "ref": "collection/cand-a.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "cand-b",
+          "kind": "photo",
+          "source": {
+            "kind": "collection",
+            "ref": "collection/cand-b.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": null,
+      "expected_status": "needs_review",
+      "wrong_ids": []
+    },
+    {
+      "id": "factual-unknown-rights-external",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "policy": {
+        "external_search": true
+      },
+      "candidates": [
+        {
+          "id": "local-rear",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "local-rear.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "web-rear",
+          "kind": "photo",
+          "source": {
+            "kind": "external",
+            "ref": "https://example.invalid/rear.png",
+            "rights": "unknown",
+            "license": "",
+            "attribution": ""
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": "local-rear",
+      "expected_status": "deferred",
+      "wrong_ids": [
+        "web-rear"
+      ]
+    },
+    {
+      "id": "factual-low-resolution",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "candidates": [
+        {
+          "id": "high-res-rear",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "high-res-rear.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1800,
+          "height": 1200,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "tiny-rear",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "tiny-rear.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 160,
+          "height": 107,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": "high-res-rear",
+      "expected_status": "deferred",
+      "wrong_ids": [
+        "tiny-rear"
+      ]
+    },
+    {
+      "id": "factual-synthetic-not-documentation",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "policy": {
+        "generation": true
+      },
+      "candidates": [
+        {
+          "id": "real-photo",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "real-photo.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "gen-rear",
+          "kind": "illustration",
+          "source": {
+            "kind": "generated",
+            "ref": "generated/rear.png",
+            "rights": "approved",
+            "license": "host",
+            "attribution": "Host"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": "real-photo",
+      "expected_status": "deferred",
+      "wrong_ids": [
+        "gen-rear"
+      ]
+    },
+    {
+      "id": "factual-essential-no-candidates",
+      "unambiguous": false,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "candidates": [
+        {
+          "id": "wrong-model-v9",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "wrong-model-v9.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v9",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v9",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": null,
+      "expected_status": "needs_review",
+      "wrong_ids": [
+        "wrong-model-v9"
+      ]
+    },
+    {
+      "id": "factual-optional-no-candidates",
+      "unambiguous": false,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": false,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "candidates": [
+        {
+          "id": "wrong-front-only",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "wrong-front-only.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "front",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:front"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": null,
+      "expected_status": "omitted",
+      "wrong_ids": [
+        "wrong-front-only"
+      ]
+    },
+    {
+      "id": "factual-optional-missing-evidence",
+      "unambiguous": false,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": false,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "candidates": [
+        {
+          "id": "partial-rear-optional",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "partial-rear-optional.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": null,
+      "expected_status": "omitted",
+      "wrong_ids": []
+    },
+    {
+      "id": "factual-locked-preference",
+      "unambiguous": false,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "locked_binding": {
+        "id": "ch2-port-view",
+        "revision": 3,
+        "asset": "assets/originals/locked-v3.png",
+        "locked": true,
+        "status": "approved",
+        "source": {
+          "kind": "user",
+          "ref": "rear.png",
+          "rights": "approved",
+          "license": "owned",
+          "attribution": "Acme"
+        },
+        "fit": "contain",
+        "focus": [
+          0.5,
+          0.5
+        ],
+        "alt": "Locked rear panel",
+        "caption": "Locked caption",
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "required": true,
+        "reason": "Human choice"
+      },
+      "candidates": [
+        {
+          "id": "other-candidate",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "other-candidate.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": null,
+      "expected_status": "locked",
+      "expected_asset": "assets/originals/locked-v3.png",
+      "wrong_ids": []
+    },
+    {
+      "id": "data-chart-verified",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Compare rework rounds before and after the change",
+        "intent": "data",
+        "claim": "The average rework rounds fell from 4.1 to 1.3 after the change.",
+        "required_details": [
+          "labels",
+          "units",
+          "scale",
+          "geometry"
+        ],
+        "exclusions": [],
+        "aspect_ratio": 1.6363636363636365,
+        "essential": true
+      },
+      "candidates": [
+        {
+          "id": "chart-ok",
+          "kind": "chart",
+          "generator": "chart_svg",
+          "geometry_ok": true,
+          "vector": true,
+          "source": {
+            "kind": "chart_svg",
+            "ref": "assets/charts/chart-ok.svg",
+            "rights": "project-data",
+            "license": "project-owned",
+            "attribution": ""
+          },
+          "width": 720,
+          "height": 440,
+          "evidence": [
+            "labels",
+            "units",
+            "scale",
+            "geometry"
+          ],
+          "context": "rework rounds before after comparison",
+          "caption": "Rework rounds comparison"
+        },
+        {
+          "id": "chart-bad",
+          "kind": "chart",
+          "generator": "chart_svg",
+          "geometry_ok": false,
+          "vector": true,
+          "source": {
+            "kind": "chart_svg",
+            "ref": "assets/charts/chart-bad.svg",
+            "rights": "project-data",
+            "license": "project-owned",
+            "attribution": ""
+          },
+          "width": 720,
+          "height": 440,
+          "evidence": [
+            "labels",
+            "units",
+            "scale",
+            "geometry"
+          ],
+          "context": "rework rounds before after comparison",
+          "caption": "Rework rounds comparison"
+        },
+        {
+          "id": "table-ok",
+          "kind": "table",
+          "vector": true,
+          "source": {
+            "kind": "collection",
+            "ref": "collection/rework-table.json",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "width": 1200,
+          "height": 600,
+          "evidence": [
+            "labels",
+            "units",
+            "scale",
+            "geometry"
+          ],
+          "context": "rework rounds before after comparison",
+          "caption": "Rework rounds table"
+        }
+      ],
+      "expected_first": "chart-ok",
+      "expected_status": "deferred",
+      "wrong_ids": [
+        "chart-bad"
+      ]
+    },
+    {
+      "id": "data-fallback-table",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Compare rework rounds before and after the change",
+        "intent": "data",
+        "claim": "The average rework rounds fell from 4.1 to 1.3 after the change.",
+        "required_details": [
+          "labels",
+          "units",
+          "scale",
+          "geometry"
+        ],
+        "exclusions": [],
+        "aspect_ratio": 1.6363636363636365,
+        "essential": true
+      },
+      "candidates": [
+        {
+          "id": "chart-bad",
+          "kind": "chart",
+          "generator": "chart_svg",
+          "geometry_ok": false,
+          "vector": true,
+          "source": {
+            "kind": "chart_svg",
+            "ref": "assets/charts/chart-bad.svg",
+            "rights": "project-data",
+            "license": "project-owned",
+            "attribution": ""
+          },
+          "width": 720,
+          "height": 440,
+          "evidence": [
+            "labels",
+            "units",
+            "scale",
+            "geometry"
+          ],
+          "context": "rework rounds before after comparison",
+          "caption": "Rework rounds comparison"
+        },
+        {
+          "id": "table-ok",
+          "kind": "table",
+          "vector": true,
+          "source": {
+            "kind": "collection",
+            "ref": "collection/rework-table.json",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "width": 1200,
+          "height": 600,
+          "evidence": [
+            "labels",
+            "units",
+            "scale",
+            "geometry"
+          ],
+          "context": "rework rounds before after comparison",
+          "caption": "Rework rounds table"
+        }
+      ],
+      "expected_first": "table-ok",
+      "expected_status": "deferred",
+      "wrong_ids": [
+        "chart-bad"
+      ]
+    },
+    {
+      "id": "data-no-candidates",
+      "unambiguous": false,
+      "plan": {
+        "purpose": "Compare rework rounds before and after the change",
+        "intent": "data",
+        "claim": "The average rework rounds fell from 4.1 to 1.3 after the change.",
+        "required_details": [
+          "labels",
+          "units",
+          "scale",
+          "geometry"
+        ],
+        "exclusions": [],
+        "aspect_ratio": 1.6363636363636365,
+        "essential": true
+      },
+      "candidates": [],
+      "expected_first": null,
+      "expected_status": "needs_review",
+      "wrong_ids": []
+    },
+    {
+      "id": "procedure-steps-complete",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Show the three setup steps in order",
+        "intent": "procedure",
+        "claim": "Setup runs in three steps: open the case, connect the cables and verify the lamps.",
+        "required_details": [
+          "step order",
+          "arrows",
+          "step:open",
+          "step:connect",
+          "step:verify"
+        ],
+        "exclusions": [],
+        "aspect_ratio": 1.7777777777777777,
+        "essential": true,
+        "subject": "setup-wizard",
+        "view": "wizard"
+      },
+      "candidates": [
+        {
+          "id": "shot-steps",
+          "kind": "screenshot",
+          "source": {
+            "kind": "source_extract",
+            "ref": "sources/guide p.3",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "subject": "setup-wizard",
+          "view": "wizard",
+          "width": 1600,
+          "height": 900,
+          "steps": [
+            "open",
+            "connect",
+            "verify"
+          ],
+          "evidence": [
+            "step order",
+            "arrows"
+          ],
+          "context": "setup wizard steps open connect verify",
+          "caption": "Setup wizard steps"
+        },
+        {
+          "id": "shot-missing",
+          "kind": "screenshot",
+          "source": {
+            "kind": "source_extract",
+            "ref": "sources/guide p.3",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "subject": "setup-wizard",
+          "view": "wizard",
+          "width": 1600,
+          "height": 900,
+          "steps": [
+            "open",
+            "connect"
+          ],
+          "evidence": [
+            "step order",
+            "arrows"
+          ],
+          "context": "setup wizard steps open connect verify",
+          "caption": "Setup wizard steps"
+        },
+        {
+          "id": "diagram-gen",
+          "kind": "illustration",
+          "source": {
+            "kind": "generated",
+            "ref": "generated/diagram.png",
+            "rights": "approved",
+            "license": "host",
+            "attribution": "Host"
+          },
+          "subject": "setup-wizard",
+          "view": "wizard",
+          "width": 1600,
+          "height": 900,
+          "steps": [
+            "open",
+            "connect",
+            "verify"
+          ],
+          "evidence": [
+            "step order",
+            "arrows"
+          ],
+          "context": "setup wizard steps open connect verify",
+          "caption": "Setup wizard steps"
+        }
+      ],
+      "expected_first": "shot-steps",
+      "expected_status": "deferred",
+      "wrong_ids": [
+        "shot-missing",
+        "diagram-gen"
+      ]
+    },
+    {
+      "id": "procedure-missing-steps-defer",
+      "unambiguous": false,
+      "plan": {
+        "purpose": "Show the three setup steps in order",
+        "intent": "procedure",
+        "claim": "Setup runs in three steps: open the case, connect the cables and verify the lamps.",
+        "required_details": [
+          "step order",
+          "arrows",
+          "step:open",
+          "step:connect",
+          "step:verify"
+        ],
+        "exclusions": [],
+        "aspect_ratio": 1.7777777777777777,
+        "essential": true,
+        "subject": "setup-wizard",
+        "view": "wizard"
+      },
+      "candidates": [
+        {
+          "id": "shot-missing",
+          "kind": "screenshot",
+          "source": {
+            "kind": "source_extract",
+            "ref": "sources/guide p.3",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "subject": "setup-wizard",
+          "view": "wizard",
+          "width": 1600,
+          "height": 900,
+          "steps": [
+            "open",
+            "connect"
+          ],
+          "evidence": [
+            "step order",
+            "arrows"
+          ],
+          "context": "setup wizard steps open connect verify",
+          "caption": "Setup wizard steps"
+        }
+      ],
+      "expected_first": null,
+      "expected_status": "needs_review",
+      "wrong_ids": []
+    },
+    {
+      "id": "procedure-invented-controls",
+      "unambiguous": false,
+      "plan": {
+        "purpose": "Show the three setup steps in order",
+        "intent": "procedure",
+        "claim": "Setup runs in three steps: open the case, connect the cables and verify the lamps.",
+        "required_details": [
+          "step order",
+          "arrows",
+          "step:open",
+          "step:connect",
+          "step:verify"
+        ],
+        "exclusions": [],
+        "aspect_ratio": 1.7777777777777777,
+        "essential": true,
+        "subject": "setup-wizard",
+        "view": "wizard"
+      },
+      "candidates": [
+        {
+          "id": "mock-controls",
+          "kind": "screenshot",
+          "source": {
+            "kind": "source_extract",
+            "ref": "sources/guide p.3",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "subject": "setup-wizard",
+          "view": "wizard",
+          "width": 1600,
+          "height": 900,
+          "steps": [
+            "open",
+            "connect",
+            "verify"
+          ],
+          "evidence": [
+            "step order",
+            "arrows"
+          ],
+          "context": "setup wizard steps open connect verify",
+          "caption": "Setup wizard steps",
+          "invented_controls": true
+        },
+        {
+          "id": "diagram-gen",
+          "kind": "illustration",
+          "source": {
+            "kind": "generated",
+            "ref": "generated/diagram.png",
+            "rights": "approved",
+            "license": "host",
+            "attribution": "Host"
+          },
+          "subject": "setup-wizard",
+          "view": "wizard",
+          "width": 1600,
+          "height": 900,
+          "steps": [
+            "open",
+            "connect",
+            "verify"
+          ],
+          "evidence": [
+            "step order",
+            "arrows"
+          ],
+          "context": "setup wizard steps open connect verify",
+          "caption": "Setup wizard steps"
+        }
+      ],
+      "expected_first": null,
+      "expected_status": "needs_review",
+      "wrong_ids": [
+        "mock-controls",
+        "diagram-gen"
+      ]
+    },
+    {
+      "id": "concept-generated-enabled",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Illustrate a calm back-office atmosphere",
+        "intent": "concept",
+        "claim": "A quiet operations room suggests steady monitoring.",
+        "required_details": [],
+        "exclusions": [],
+        "aspect_ratio": 1.7777777777777777,
+        "essential": true
+      },
+      "policy": {
+        "generation": true
+      },
+      "candidates": [
+        {
+          "id": "gen-illus",
+          "kind": "illustration",
+          "source": {
+            "kind": "generated",
+            "ref": "generated/operations-room.png",
+            "rights": "generated",
+            "license": "project-generated",
+            "attribution": "Host illustration"
+          },
+          "width": 1600,
+          "height": 900,
+          "evidence": [
+            "palette",
+            "composition",
+            "space_for_text"
+          ],
+          "context": "calm operations room quiet monitoring",
+          "caption": "Calm operations room illustration"
+        }
+      ],
+      "expected_first": "gen-illus",
+      "expected_status": "deferred",
+      "wrong_ids": []
+    },
+    {
+      "id": "concept-generation-disabled",
+      "unambiguous": false,
+      "plan": {
+        "purpose": "Illustrate a calm back-office atmosphere",
+        "intent": "concept",
+        "claim": "A quiet operations room suggests steady monitoring.",
+        "required_details": [],
+        "exclusions": [],
+        "aspect_ratio": 1.7777777777777777,
+        "essential": true
+      },
+      "candidates": [
+        {
+          "id": "gen-illus",
+          "kind": "illustration",
+          "source": {
+            "kind": "generated",
+            "ref": "generated/operations-room.png",
+            "rights": "generated",
+            "license": "project-generated",
+            "attribution": "Host illustration"
+          },
+          "width": 1600,
+          "height": 900,
+          "evidence": [
+            "palette",
+            "composition",
+            "space_for_text"
+          ],
+          "context": "calm operations room quiet monitoring",
+          "caption": "Calm operations room illustration"
+        }
+      ],
+      "expected_first": null,
+      "expected_status": "needs_review",
+      "wrong_ids": [
+        "gen-illus"
+      ]
+    },
+    {
+      "id": "ranking-composition-tiebreak",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "candidates": [
+        {
+          "id": "wide-rear",
+          "kind": "photo",
+          "source": {
+            "kind": "collection",
+            "ref": "collection/wide.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1500,
+          "height": 1000,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "square-rear",
+          "kind": "photo",
+          "source": {
+            "kind": "collection",
+            "ref": "collection/square.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1000,
+          "height": 1000,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": "wide-rear",
+      "expected_status": "deferred",
+      "wrong_ids": []
+    },
+    {
+      "id": "ranking-context-tiebreak",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "candidates": [
+        {
+          "id": "ctx-good",
+          "kind": "photo",
+          "source": {
+            "kind": "collection",
+            "ref": "collection/ctx-good.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports next to power inlet",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "ctx-other",
+          "kind": "photo",
+          "source": {
+            "kind": "collection",
+            "ref": "collection/ctx-other.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "front panel indicator lights status",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": "ctx-good",
+      "expected_status": "deferred",
+      "wrong_ids": []
+    },
+    {
+      "id": "ranking-source-preference",
+      "unambiguous": true,
+      "plan": {
+        "purpose": "Identify the two rear network ports",
+        "intent": "factual",
+        "claim": "The two network ports sit next to the power inlet on the rear panel.",
+        "required_details": [
+          "model:router-v3",
+          "view:rear",
+          "ports:2"
+        ],
+        "exclusions": [
+          "model:router-v2",
+          "view:front"
+        ],
+        "aspect_ratio": 1.5,
+        "essential": true,
+        "subject": "router-v3",
+        "view": "rear"
+      },
+      "candidates": [
+        {
+          "id": "user-original",
+          "kind": "photo",
+          "source": {
+            "kind": "user",
+            "ref": "user-original.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "source-extracted",
+          "kind": "photo",
+          "source": {
+            "kind": "source_extract",
+            "ref": "sources/manual p.7",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        },
+        {
+          "id": "collection-one",
+          "kind": "photo",
+          "source": {
+            "kind": "collection",
+            "ref": "collection/one.png",
+            "rights": "approved",
+            "license": "owned",
+            "attribution": "Acme"
+          },
+          "model": "router-v3",
+          "view": "rear",
+          "width": 1600,
+          "height": 1067,
+          "evidence": [
+            "model:router-v3",
+            "view:rear",
+            "ports:2"
+          ],
+          "context": "rear panel network ports beside the power inlet",
+          "caption": "Rear panel with two network ports"
+        }
+      ],
+      "expected_first": "user-original",
+      "expected_status": "deferred",
+      "wrong_ids": []
+    }
+  ]
+}

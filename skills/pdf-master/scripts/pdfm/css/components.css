@@ -153,12 +153,18 @@ dl.defs dt { font-family: var(--font-heading); font-weight: 700; margin-top: var
 dl.defs dd { margin: 0; color: var(--color-ink-muted); }
 
 .note, p.note { font-size: var(--fs-caption); color: var(--color-ink-muted); }
-p.source { font-size: var(--fs-caption); color: var(--color-ink-muted); margin-top: calc(-1 * var(--space-unit)); }
+p.source { font-size: var(--fs-caption); color: var(--color-ink-muted); margin-top: calc(-1 * var(--space-unit)); break-before: avoid; break-inside: avoid; }
+figure.figure:has(+ p.source) { break-after: avoid; }
 
 /* -- pagination utilities ------------------------------------------------ */
 .page-break { break-before: page; height: 0; }
 .keep, .avoid-break { break-inside: avoid; }
 .keep-with-next { break-after: avoid; }
+/* A short sequence stays on one page; a longer list breaks between whole items. */
+ol.steps > li, ul.checklist > li { break-inside: avoid; }
+ol.steps:not(:has(> li:nth-child(5))),
+ul.checklist:not(:has(> li:nth-child(5))),
+.timeline:not(:has(> .timeline-item:nth-child(5))) { break-inside: avoid; }
 .text-left { text-align: left; }
 .text-center { text-align: center; }
 .text-right { text-align: right; }

@@ -7,12 +7,16 @@ may write it, and what it is regenerated from.
 
 | Artifact | Owner (writer) | Read by | Regenerated from |
 |---|---|---|---|
-| `project.json` | `pdf_project.py` (`init`, `meta`), `template_tool.py apply` | every tool, the agent | — |
+| `project.json` | `pdf_project.py` (`init`, `meta`), `template_tool.py apply`, the agent (asset slots such as `assets.cover_image`) | every tool, the agent | — |
 | `content/*.md`, `content/*.html`, `content/_partials/` | the Executor (agent) | build, checks | authored; never generated |
 | `theme/theme.json` | `template_tool.py apply` (token layers), the agent (direct edits) | build, post-process | authored or applied layers |
 | `theme/{style,deck,brand,layout}.css`, `theme/layout/*.html` | `template_tool.py apply` | build | the applied workspace |
 | `theme/overrides.css`, `theme/fonts/` | the agent | build | authored |
 | `theme/applied.json` | `template_tool.py apply` | `template_tool.py` | — |
+| `assets/figures.json` | `figure_assets.py` (the only writer; never hand-edited) | builder, `figures`, `match-figures`, preview | validated replacements and the `proposed_binding` receipts of `match-figures` |
+| `assets/originals/**` | `figure_assets.py` (apply), `match-figures` (an approved selection) | builder, preview | validated replacement or candidate files; old originals stay until removed by hand |
+| `live_preview/intake/**` | `preview_server.py` (upload), `figure_assets.py` (consume and delete) | preview, `figure_assets.py` | browser uploads with server-assigned names; temporary |
+| `build/figures.geometry.json` | the render pipeline (measured after rendering) | builder, preview | the rendered HTML of the matching `build.html_sha256` |
 | `sources/**` | `pdf_project.py import-sources`, `source_to_md.py` | the agent | the user's inputs |
 | `analysis/**` (`source_index.json`, `references/`, `design_spec.as-built.md`) | tools | the agent | sources, build |
 | `confirm/*.json` | the Strategist (agent) | Executor, recovery | the conversation |
@@ -20,12 +24,15 @@ may write it, and what it is regenerated from.
 | `spec_lock.md` | `pdf_project.py compile-lock` | Executor | `design_spec.md` |
 | `build/document.html`, `build/manifest.json`, `build/tokens.css` | `build_document.py` | render, checks | `content/` + `theme/` |
 | `build/raw.pdf`, `build/draft.pdf`, `build/page_map.json`, `validation/render.json` | the render pipeline | checks, preview, publish | `build/document.html` |
-| `validation/report.json` | `pdf_project.py quick-verify`, `pdf_check.py` | agent, publish | build + draft |
+| `validation/report.json` | `pdf_project.py quick-verify`, `pdf_check.py` | agent, publish | build + draft, bound to the project's current inputs |
 | `validation/preview/**` | `pdf_preview.py`, `quick-verify` | agent, human | `build/draft.pdf` |
 | `validation/workflow.log` | every project-scoped tool | human, recovery | append-only |
-| `exports/<slug>.pdf`, `exports/<slug>.delivery.json` | `render_pdf.py --publish-draft` | human | the verified draft |
-| `backup/<timestamp>/` | publish | human | `content/`, `theme/`, `assets/` |
-| `live_preview/annotations.jsonl`, `lock.json` | `preview_server.py`, `check_annotations.py` | agent, human | human input |
+| `exports/<slug>.pdf`, `exports/<slug>.delivery.json` | `render_pdf.py --publish-draft` | human | the verified draft and its input revision |
+| `backup/<timestamp>-publish/` | publish | human | `content/`, `theme/`, `assets/` of the verified revision |
+| `build/publish-staging/**` | `render_pdf.py --publish-draft` | publish | transient; removed after commit or abort |
+| `build/delivery-staging/**` | `render_pdf.py --plan` / `--deliver` | delivery | transient: one verified draft and report per render digest, plus the staged batch; removed after commit or abort, never delivered |
+| `exports/batches/<stamp>-<pid>/` (outputs and `delivery.json`) | `render_pdf.py --plan` / `--deliver` | human, agent | verified staged drafts and their input revision; a new run creates a new unique batch and never overwrites |
+| `live_preview/annotations.jsonl`, `lock.json` | `preview_server.py`, `check_annotations.py`, `figure_assets.py` (marks an applied figure request) | agent, human, `figure_assets.py` | human input and preview figure requests |
 
 ## 2. Ownership Invariants
 
@@ -36,8 +43,10 @@ may write it, and what it is regenerated from.
    second tool may read it but must not rewrite it.
 3. **The human owns intent and the publish decision.** The agent owns every
    unrestricted decision. Tools own determinism and evidence.
-4. **`exports/` holds only final deliverables** (the PDF and its delivery receipt).
-   Drafts live in `build/`; previews live in `validation/`.
+4. **`exports/` holds only final deliverables** (the legacy `<slug>.pdf` with its
+   `<slug>.delivery.json`, or a delivery batch with its outputs and `delivery.json`).
+   Drafts live in `build/`; previews live in `validation/`; originals, previews,
+   backups and drafts never enter a delivery batch.
 5. **One authority per rule.** Content contract: `shared-standards.md`. Editorial
    craft: `executor.md`. Procedure: the selected route. Machine grammar: the tools.
    A rule stated in two places is a rule that will drift.
@@ -45,6 +54,16 @@ may write it, and what it is regenerated from.
    come out right.
 7. **The audit log is append-only.** No tool truncates or rewrites
    `validation/workflow.log`.
+8. **One revision per release.** The published PDF, its delivery receipt and the
+   backup snapshot come from the same verified revision; every delivery batch records
+   the shared source revision and each output's draft digest, settings and checks.
+   Publishing and delivery refuse a report whose input record no longer matches the
+   project.
+9. **One binding record per figure.** `assets/figures.json` is the single figure
+   binding record; `figures` and `match-figures` only read and validate it and
+   return a `proposed_binding`. `build/figures.geometry.json` is a derived
+   measurement of one render, tied to the HTML digest in `build/manifest.json`;
+   when the digest changes the geometry is ignored rather than patched.
 
 ## 3. Regeneration Rules
 
@@ -54,5 +73,7 @@ may write it, and what it is regenerated from.
 | A token or CSS layer changed | the same chain | edit the PDF |
 | A check failed | the owning source artifact, then re-run the failed and affected steps | skip a gate because a later command tolerates the gap |
 | A draft is stale relative to the report | `quick-verify` | publish anyway |
+| Any input changed after verification (content, partial, theme, stylesheet, shell, font, selected asset, figure binding, metadata) | `quick-verify` | re-run a check and publish, or publish anyway |
+| A delivery plan or watermark choice changed, or a batch must be rerun | `render_pdf.py --plan` into new private staging and a new batch directory | edit or overwrite an existing batch, or copy staging files into `exports/` |
 | A template was re-applied | build onwards; review `theme/theme.json` | hand-merge old and new tokens |
 | The project is resumed in a new session | read `project.json`, `validation/report.json`, `next-commands` | assume the earlier context |

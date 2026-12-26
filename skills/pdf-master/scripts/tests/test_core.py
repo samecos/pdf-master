@@ -16,7 +16,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from pdfm import builder, checks_static, frontmatter, markdown, pagemap, pipeline, vocabulary  # noqa: E402
+from pdfm import builder, checks_dom, checks_pdf, checks_static, frontmatter, markdown, pagemap, pipeline, vocabulary  # noqa: E402
 from pdfm import project as project_module  # noqa: E402
 from pdfm import tokens as tokens_module  # noqa: E402
 from pdfm.errors import PdfmError  # noqa: E402
@@ -26,6 +26,22 @@ def _project(tmp: str, files: dict[str, str]) -> project_module.Project:
     project = project_module.init("t", directory=tmp)
     for name, text in files.items():
         (project.content / name).write_text(text, encoding="utf-8")
+    return project
+
+
+def _rich_project(tmp: str) -> project_module.Project:
+    """A small project with content, an included partial, an asset, a theme layer and a project font."""
+    project = _project(tmp, {
+        "00-cover.md": "---\nrole: cover\n---\n# 封面\n",
+        "10-a.md": "# 章\n\n![图](assets/flow.png)\n\n<!-- pdfm:include note -->\n",
+    })
+    (project.assets / "flow.png").write_bytes(b"\x89PNG\r\n\x1a\nold")
+    (project.content / "_partials").mkdir()
+    (project.content / "_partials" / "note.md").write_text("片段第一版\n", encoding="utf-8")
+    (project.theme / "theme.json").write_text(json.dumps({"color": {"accent": "#1456c8"}}), encoding="utf-8")
+    (project.theme / "overrides.css").write_text(".note { color: var(--color-ink); }\n", encoding="utf-8")
+    (project.theme / "fonts").mkdir()
+    (project.theme / "fonts" / "Brand.ttf").write_bytes(b"font-v1")
     return project
 
 
@@ -227,6 +243,20 @@ class PublishGateTests(unittest.TestCase):
         project.draft_pdf.write_bytes(b"%PDF-1.7\nfake draft\n")
         return project
 
+    def _report(self, project: project_module.Project, **overrides) -> dict:
+        """Write a passing report that binds the fake draft to the project's current inputs."""
+        report = {
+            "status": "passed",
+            "complete": True,
+            "stages": {"static": {}, "dom": {}, "pdf": {}},
+            "pdf": {"sha256": pipeline.sha256(project.draft_pdf), "pages": 1},
+            "inputs": pipeline.bind_inputs(builder.resolve_inputs(project), pipeline.render_settings(None)),
+            "environment": {},
+        }
+        report.update(overrides)
+        project.report_path.write_text(json.dumps(report), encoding="utf-8")
+        return report
+
     def test_missing_failing_and_stale_reports_are_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project_with_draft(tmp)
@@ -234,24 +264,17 @@ class PublishGateTests(unittest.TestCase):
                 pipeline.publish(project)
             self.assertEqual(ctx.exception.code, "report_missing")
 
-            full_stages = {"static": {}, "dom": {}, "pdf": {}}
-            report = {"status": "failed", "complete": True, "stages": full_stages,
-                      "pdf": {"sha256": pipeline.sha256(project.draft_pdf), "pages": 1}}
-            project.report_path.write_text(json.dumps(report), encoding="utf-8")
+            self._report(project, status="failed")
             with self.assertRaises(PdfmError) as ctx:
                 pipeline.publish(project)
             self.assertEqual(ctx.exception.code, "report_not_passed")
 
-            report["status"] = "passed"
-            report["pdf"]["sha256"] = "0" * 64
-            project.report_path.write_text(json.dumps(report), encoding="utf-8")
+            self._report(project, pdf={"sha256": "0" * 64, "pages": 1})
             with self.assertRaises(PdfmError) as ctx:
                 pipeline.publish(project)
             self.assertEqual(ctx.exception.code, "draft_stale")
 
-            report["stages"] = {"static": {}, "pdf": {}}  # a partial-stage report is not publishable
-            report["pdf"]["sha256"] = pipeline.sha256(project.draft_pdf)
-            project.report_path.write_text(json.dumps(report), encoding="utf-8")
+            self._report(project, stages={"static": {}, "pdf": {}})  # a partial-stage report is not publishable
             with self.assertRaises(PdfmError) as ctx:
                 pipeline.publish(project)
             self.assertEqual(ctx.exception.code, "report_incomplete")
@@ -259,14 +282,409 @@ class PublishGateTests(unittest.TestCase):
     def test_publish_writes_receipt_and_backup(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project_with_draft(tmp)
-            report = {"status": "passed", "complete": True, "stages": {"static": {}, "dom": {}, "pdf": {}},
-                      "pdf": {"sha256": pipeline.sha256(project.draft_pdf), "pages": 1}, "environment": {}}
-            project.report_path.write_text(json.dumps(report), encoding="utf-8")
+            self._report(project)
             receipt = pipeline.publish(project)
             self.assertTrue((project.exports / "t.pdf").is_file())
             self.assertTrue((project.exports / "t.delivery.json").is_file())
             self.assertTrue((project.root / receipt["backup"]).is_dir())
             self.assertEqual(receipt["pages"], 1)
+            self.assertEqual(receipt["inputs"]["source"], builder.resolve_inputs(project)["source"])
+            self.assertEqual(receipt["inputs"]["settings"], {"watermark": None})
+            staging = project.build / "publish-staging"
+            self.assertFalse(staging.exists() and any(staging.iterdir()))
+
+
+    def test_legacy_report_without_input_evidence_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._project_with_draft(tmp)
+            self._report(project, inputs=None)
+            with self.assertRaises(PdfmError) as ctx:
+                pipeline.publish(project)
+            self.assertEqual(ctx.exception.code, "inputs_unverified")
+
+            record = pipeline.bind_inputs(builder.resolve_inputs(project), pipeline.render_settings(None))
+            record["render"] = "sha256:" + "0" * 64
+            self._report(project, inputs=record)
+            with self.assertRaises(PdfmError) as ctx:
+                pipeline.publish(project)
+            self.assertEqual(ctx.exception.code, "inputs_unverified")
+            self.assertFalse((project.exports / "t.pdf").exists())
+
+
+class InputRecordTests(unittest.TestCase):
+    """P0: the builder enumerates the inputs a build actually resolved."""
+
+    def test_record_covers_every_resolved_input(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _rich_project(tmp)
+            record = builder.resolve_inputs(project)
+            self.assertEqual(record["schema"], "pdf-master-inputs/1")
+            paths = {(entry["kind"], entry["path"]) for entry in record["files"]}
+            for expected in (
+                ("content", "content/00-cover.md"),
+                ("content", "content/10-a.md"),
+                ("partial", "content/_partials/note.md"),
+                ("theme", "theme/theme.json"),
+                ("style", "theme/overrides.css"),
+                ("style", "pdfm/css/base.css"),
+                ("style", "pdfm/css/components.css"),
+                ("shell", "pdfm/shells/cover.html"),
+                ("shell", "pdfm/shells/chapter.html"),
+                ("font", "theme/fonts/Brand.ttf"),
+                ("asset", "assets/flow.png"),
+                ("metadata", "project.json"),
+            ):
+                self.assertIn(expected, paths)
+            self.assertEqual(record["source"], builder.source_digest(record["files"]))
+            self.assertTrue(all(entry["sha256"] for entry in record["files"]))
+            self.assertFalse(project.document_html.exists())  # resolving inputs writes nothing
+
+    def test_record_ignores_logs_previews_and_unselected_candidates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _rich_project(tmp)
+            before = builder.resolve_inputs(project)
+            (project.validation / "workflow.log").write_text('{"tool": "x"}\n' * 3, encoding="utf-8")
+            (project.validation / "preview" / "pages").mkdir(parents=True)
+            (project.validation / "preview" / "pages" / "p001.png").write_bytes(b"preview")
+            (project.assets / "candidates").mkdir()
+            (project.assets / "candidates" / "other.png").write_bytes(b"candidate")
+            (project.build / "document.html").write_text("<html></html>", encoding="utf-8")
+            self.assertEqual(builder.resolve_inputs(project), before)
+
+    def test_shell_asset_and_css_url_are_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _project(tmp, {"00-cover.md": "---\nrole: cover\n---\n# 封面\n"})
+            (project.assets / "logo.png").write_bytes(b"logo-v1")
+            (project.assets / "pattern.png").write_bytes(b"pattern-v1")
+            project.data["assets"] = {"logo": "assets/logo.png"}
+            (project.theme / "brand.css").write_text(
+                ".cover { background-image: url(assets/pattern.png); }\n", encoding="utf-8")
+            kinds = {entry["path"]: entry["kind"] for entry in builder.resolve_inputs(project)["files"]}
+            self.assertEqual(kinds["assets/logo.png"], "asset")
+            self.assertEqual(kinds["assets/pattern.png"], "asset")
+
+    def test_render_settings_change_the_render_digest_only(self) -> None:
+        record = {"source": "sha256:" + "0" * 64}
+        plain = pipeline.bind_inputs(record, pipeline.render_settings(None))
+        marked = pipeline.bind_inputs(record, pipeline.render_settings("内部审阅"))
+        self.assertEqual(plain["source"], marked["source"])
+        self.assertNotEqual(plain["render"], marked["render"])
+        self.assertEqual(plain["settings"], {"watermark": None})
+        self.assertEqual(marked["settings"], {"watermark": "内部审阅"})
+
+
+class StaleInputTests(unittest.TestCase):
+    """P0 acceptance: no input change may reach an already verified draft unnoticed."""
+
+    def _verified(self, tmp: str) -> project_module.Project:
+        project = _rich_project(tmp)
+        project.draft_pdf.write_bytes(b"%PDF-1.7\nfake draft\n")
+        report = {
+            "status": "passed",
+            "complete": True,
+            "stages": {"static": {}, "dom": {}, "pdf": {}},
+            "pdf": {"sha256": pipeline.sha256(project.draft_pdf), "pages": 1},
+            "inputs": pipeline.bind_inputs(builder.resolve_inputs(project), pipeline.render_settings(None)),
+            "environment": {},
+        }
+        project.report_path.write_text(json.dumps(report), encoding="utf-8")
+        return project
+
+    def _refused(self, project: project_module.Project, released: bool = False) -> PdfmError:
+        with self.assertRaises(PdfmError) as ctx:
+            pipeline.publish(project)
+        self.assertEqual(ctx.exception.code, "inputs_stale")
+        self.assertEqual(ctx.exception.details["next"], "quick-verify")
+        if not released:
+            self.assertFalse((project.exports / "t.pdf").exists())
+        return ctx.exception
+
+    def _changed(self, error: PdfmError) -> list:
+        return [(item["path"], item["change"]) for item in error.details["changed"]]
+
+    def test_same_name_replacement_blocks_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._verified(tmp)
+            (project.assets / "flow.png").write_bytes(b"\x89PNG\r\n\x1a\nnew")
+            self.assertEqual(self._changed(self._refused(project)), [("assets/flow.png", "modified")])
+
+    def test_deletion_blocks_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._verified(tmp)
+            (project.assets / "flow.png").unlink()
+            self.assertEqual(self._changed(self._refused(project)), [("assets/flow.png", "missing")])
+
+    def test_included_paragraph_edit_blocks_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._verified(tmp)
+            (project.content / "_partials" / "note.md").write_text("片段第二版\n", encoding="utf-8")
+            self.assertEqual(self._changed(self._refused(project)), [("content/_partials/note.md", "modified")])
+
+    def test_paragraph_and_crop_edits_block_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._verified(tmp)
+            path = project.content / "10-a.md"
+            body = path.read_text(encoding="utf-8")
+            path.write_text(body.replace(
+                "![图](assets/flow.png)",
+                '<figure class="figure" data-size="small"><img src="assets/flow.png" alt="图"></figure>'),
+                encoding="utf-8")
+            self.assertEqual(self._changed(self._refused(project)), [("content/10-a.md", "modified")])
+
+    def test_theme_and_metadata_changes_block_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._verified(tmp)
+            (project.theme / "theme.json").write_text(json.dumps({"color": {"accent": "#0b6e55"}}), encoding="utf-8")
+            self.assertEqual(self._changed(self._refused(project)), [("theme/theme.json", "modified")])
+            (project.theme / "theme.json").write_text(json.dumps({"color": {"accent": "#1456c8"}}), encoding="utf-8")
+            recorded = json.loads(project.report_path.read_text(encoding="utf-8"))["inputs"]["source"]
+            self.assertEqual(builder.resolve_inputs(project)["source"], recorded)
+            project.data["document"]["title"] = "新标题"
+            project.save()
+            self.assertEqual(self._changed(self._refused(project)), [("project.json", "modified")])
+
+    def test_figure_binding_crop_change_blocks_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._verified(tmp)
+            bindings = project.assets / "figures.json"
+            bindings.write_text(json.dumps([{"id": "ch1-flow", "revision": 1, "fit": "contain",
+                                             "focus": [0.5, 0.5]}]), encoding="utf-8")
+            self.assertEqual(self._changed(self._refused(project)), [("assets/figures.json", "added")])
+            report = json.loads(project.report_path.read_text(encoding="utf-8"))
+            report["inputs"] = pipeline.bind_inputs(builder.resolve_inputs(project), pipeline.render_settings(None))
+            project.report_path.write_text(json.dumps(report), encoding="utf-8")
+            bindings.write_text(json.dumps([{"id": "ch1-flow", "revision": 2, "fit": "cover",
+                                             "focus": [0.2, 0.8]}]), encoding="utf-8")
+            self.assertEqual(self._changed(self._refused(project)), [("assets/figures.json", "modified")])
+
+    def test_new_input_blocks_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._verified(tmp)
+            (project.content / "20-b.md").write_text("# 第二章\n", encoding="utf-8")
+            self.assertEqual(self._changed(self._refused(project)), [("content/20-b.md", "added")])
+
+    def test_project_without_theme_file_reports_only_real_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _project(tmp, {"10-a.md": "# 章\n\n正文\n"})
+            project.draft_pdf.write_bytes(b"%PDF-1.7\nfake draft\n")
+            report = {
+                "status": "passed",
+                "complete": True,
+                "stages": {"static": {}, "dom": {}, "pdf": {}},
+                "pdf": {"sha256": pipeline.sha256(project.draft_pdf), "pages": 1},
+                "inputs": pipeline.bind_inputs(builder.resolve_inputs(project), pipeline.render_settings(None)),
+            }
+            project.report_path.write_text(json.dumps(report), encoding="utf-8")
+            self.assertFalse((project.theme / "theme.json").exists())
+            (project.content / "10-b.md").write_text("# 重复编号\n", encoding="utf-8")
+            self.assertEqual(self._changed(self._refused(project)), [(".", "unresolved")])
+
+    def test_project_that_no_longer_resolves_is_reported_as_stale(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._verified(tmp)
+            (project.content / "10-a.md").write_text("正文没有标题\n", encoding="utf-8")
+            self.assertEqual(self._changed(self._refused(project)), [("content/10-a.md", "modified")])
+            (project.content / "10-a.md").write_text("# 章\n\n![图](assets/flow.png)\n\n<!-- pdfm:include note -->\n",
+                                                     encoding="utf-8")
+            (project.content / "10-b.md").write_text("# 重复编号\n", encoding="utf-8")
+            self.assertEqual(self._changed(self._refused(project)), [(".", "unresolved")])
+
+    def test_log_append_and_unselected_candidate_do_not_block_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._verified(tmp)
+            record = json.loads(project.report_path.read_text(encoding="utf-8"))["inputs"]
+            with (project.validation / "workflow.log").open("a", encoding="utf-8") as handle:
+                handle.write('{"tool": "render_pdf.py"}\n')
+            (project.assets / "candidates").mkdir()
+            (project.assets / "candidates" / "other.png").write_bytes(b"candidate")
+            receipt = pipeline.publish(project)
+            self.assertEqual(receipt["inputs"]["source"], record["source"])
+            self.assertEqual(receipt["inputs"]["render"], record["render"])
+            self.assertTrue((project.exports / "t.pdf").is_file())
+
+    def test_conflict_leaves_the_previous_release_intact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._verified(tmp)
+            first = pipeline.publish(project)
+            published = (project.exports / "t.pdf").read_bytes()
+            receipt_path = project.exports / "t.delivery.json"
+            receipt_before = receipt_path.read_text(encoding="utf-8")
+            (project.assets / "flow.png").write_bytes(b"\x89PNG\r\n\x1a\nnew")
+            error = self._refused(project, released=True)
+            self.assertEqual(self._changed(error), [("assets/flow.png", "modified")])
+            self.assertEqual((project.exports / "t.pdf").read_bytes(), published)
+            self.assertEqual(receipt_path.read_text(encoding="utf-8"), receipt_before)
+            self.assertEqual([p.name for p in project.backup.iterdir()], [Path(first["backup"]).name])
+
+    def test_reverification_binds_backup_and_receipt_to_the_new_revision(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._verified(tmp)
+            (project.assets / "flow.png").write_bytes(b"\x89PNG\r\n\x1a\nnew")
+            report = json.loads(project.report_path.read_text(encoding="utf-8"))
+            record = builder.resolve_inputs(project)
+            report["inputs"] = pipeline.bind_inputs(record, pipeline.render_settings(None))
+            project.report_path.write_text(json.dumps(report), encoding="utf-8")
+            receipt = pipeline.publish(project)
+            digest = builder.file_digest(project.assets / "flow.png")
+            self.assertEqual(receipt["assets"], [{"path": "assets/flow.png", "sha256": digest}])
+            self.assertEqual(receipt["inputs"]["source"], record["source"])
+            self.assertEqual(builder.file_digest(project.root / receipt["backup"] / "assets" / "flow.png"), digest)
+            (project.assets / "flow.png").write_bytes(b"\x89PNG\r\n\x1a\nnewer")
+            with self.assertRaises(PdfmError) as ctx:
+                pipeline.publish(project)
+            self.assertEqual(ctx.exception.code, "inputs_stale")
+
+
+class InputBindingTests(unittest.TestCase):
+    """A check alone cannot attach new source evidence to an old rendering."""
+
+    def test_input_issues_track_the_build_and_the_project(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _rich_project(tmp)
+            manifest = builder.build(project)
+            render = {"inputs": pipeline.bind_inputs(manifest["inputs"], pipeline.render_settings(None))}
+            self.assertEqual(pipeline.input_issues(project, manifest, render), [])
+            (project.assets / "flow.png").write_bytes(b"new")
+            issues = pipeline.input_issues(project, manifest, render)
+            self.assertEqual([issue["code"] for issue in issues], ["inputs_stale"])
+            self.assertEqual(issues[0]["changed"], [{"kind": "asset", "path": "assets/flow.png", "change": "modified"}])
+            legacy = {key: value for key, value in manifest.items() if key != "inputs"}
+            self.assertEqual([i["code"] for i in pipeline.input_issues(project, legacy, render)], ["inputs_unverified"])
+            self.assertEqual([i["code"] for i in pipeline.input_issues(project, manifest, {})], ["inputs_unverified"])
+            other = {"inputs": pipeline.bind_inputs({"source": "sha256:" + "0" * 64}, pipeline.render_settings(None))}
+            self.assertEqual([i["code"] for i in pipeline.input_issues(project, manifest, other)], ["inputs_stale"])
+
+    def test_inputs_status_and_stage_follow_the_inputs(self) -> None:
+        import pdf_project
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _rich_project(tmp)
+            builder.build(project)
+            project.draft_pdf.write_bytes(b"%PDF-1.7\nfake draft\n")
+            report = {
+                "status": "passed",
+                "complete": True,
+                "stages": {"static": {}, "dom": {}, "pdf": {}},
+                "pdf": {"sha256": pipeline.sha256(project.draft_pdf), "pages": 1},
+                "inputs": pipeline.bind_inputs(builder.resolve_inputs(project), pipeline.render_settings(None)),
+            }
+            project.report_path.write_text(json.dumps(report), encoding="utf-8")
+            self.assertEqual(pipeline.inputs_status(project, report)["state"], "current")
+            self.assertEqual(pdf_project.detect_stage(project), "publish")
+            (project.assets / "flow.png").write_bytes(b"new")
+            status = pipeline.inputs_status(project, report)
+            self.assertEqual(status["state"], "stale")
+            self.assertEqual([item["path"] for item in status["changed"]], ["assets/flow.png"])
+            self.assertEqual(pdf_project.detect_stage(project), "verify")
+            payload = pdf_project.next_commands(project)
+            self.assertEqual(payload["stage"], "verify")
+            self.assertEqual(payload["inputs"]["state"], "stale")
+            self.assertIn("assets/flow.png", " ".join(payload["notes"]))
+            self.assertEqual(pipeline.inputs_status(project, None)["state"], "unverified")
+            self.assertEqual(pipeline.inputs_status(project, {"status": "passed"})["state"], "unverified")
+
+
+class BlockIssueTests(unittest.TestCase):
+    """Package A: captions, split blocks and title breaks measured on the rendered PDF."""
+
+    def _pdf(self, path: Path, pages: list[list[tuple[str, str]]]) -> None:
+        """Write a PDF whose pages carry ``(text, mode)`` blocks; mode 'lines' keeps one block per entry."""
+        import fitz
+
+        doc = fitz.open()
+        for blocks in pages:
+            page = doc.new_page(width=595, height=842)
+            y = 70
+            for block in blocks:
+                text, mode = (block, "line") if isinstance(block, str) else block
+                if mode == "lines":
+                    page.insert_textbox(fitz.Rect(60, y, 540, y + 120), text, fontsize=14, fontname="china-s")
+                    y += 130
+                else:
+                    page.insert_text((60, y), text, fontsize=12, fontname="china-s")
+                    y += 30
+        doc.save(str(path))
+        doc.close()
+
+    def _issues(self, tmp: str, html: str, pages: list[list[tuple[str, str]]]) -> list[dict]:
+        import fitz
+
+        root = Path(tmp)
+        (root / "document.html").write_text(f"<!doctype html><html><body><main>{html}</main></body></html>",
+                                            encoding="utf-8")
+        self._pdf(root / "draft.pdf", pages)
+        with fitz.open(root / "draft.pdf") as doc:
+            page_text = [checks_pdf._normalize(page.get_text()) for page in doc]
+            return checks_pdf._block_issues(doc, page_text, root / "document.html")
+
+    def test_figure_context_and_short_sequence_splits_are_reported(self) -> None:
+        html = ('<p>下面这张示意图展示了当前流程中信息流的走向。</p>'
+                '<figure class="figure"><img src="../assets/x.png" alt="图"><figcaption>图 1　现有流程</figcaption></figure>'
+                '<ol class="steps"><li>第一步导入素材</li><li>第二步完成结构设计</li><li>第三步构建并质检</li></ol>')
+        pages = [["下面这张示意图展示了当前流程中信息流的走向。"], ["图 1　现有流程", "第一步导入素材", "第二步完成结构设计"],
+                 ["第三步构建并质检"]]
+        with tempfile.TemporaryDirectory() as tmp:
+            issues = self._issues(tmp, html, pages)
+        codes = {record["code"]: record for record in issues}
+        self.assertEqual(set(codes), {"figure_context_split", "sequence_split"})
+        self.assertEqual(codes["figure_context_split"]["severity"], "warning")
+        self.assertEqual(codes["sequence_split"]["severity"], "warning")
+
+    def test_missing_caption_is_an_error(self) -> None:
+        html = '<figure class="figure"><img src="../assets/x.png" alt="图"><figcaption>图 9　并不存在的图注</figcaption></figure>'
+        with tempfile.TemporaryDirectory() as tmp:
+            issues = self._issues(tmp, html, [["正文"]])
+        self.assertEqual([(r["code"], r["severity"]) for r in issues], [("caption_text_missing", "error")])
+
+    def test_table_continuation_needs_its_header(self) -> None:
+        html = ('<table class="table"><thead><tr><th scope="col">类别</th><th scope="col">数量</th></tr></thead>'
+                '<tbody><tr><td>第一类</td><td>10</td></tr><tr><td>第二类</td><td>20</td></tr>'
+                '<tr><td>第三类</td><td>30</td></tr></tbody></table>')
+        with self.subTest("header missing on the continuation page"):
+            pages = [["类别 数量", "第一类 10", "第二类 20"], ["第三类 30"]]
+            with tempfile.TemporaryDirectory() as tmp:
+                codes = [r["code"] for r in self._issues(tmp, html, pages)]
+            self.assertEqual(codes, ["table_header_not_repeated"])
+        with self.subTest("header repeated"):
+            pages = [["类别 数量", "第一类 10", "第二类 20"], ["类别 数量", "第三类 30"]]
+            with tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(self._issues(tmp, html, pages), [])
+
+    def test_single_character_last_title_line_is_reported(self) -> None:
+        html = '<h1 class="section-title cover-title">面向智能体与人类协作的文档生成系统评估报告</h1>'
+        with self.subTest("orphan last character"):
+            pages = [[("面向智能体与人类协作的文档生\n成系统评估报\n告", "lines")]]
+            with tempfile.TemporaryDirectory() as tmp:
+                issues = self._issues(tmp, html, pages)
+            self.assertEqual([(r["code"], r["severity"]) for r in issues], [("title_last_line_short", "warning")])
+        with self.subTest("balanced title"):
+            pages = [[("面向智能体与人类协作的\n文档生成系统评估报告", "lines")]]
+            with tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(self._issues(tmp, html, pages), [])
+
+    def test_blocks_kept_together_produce_no_issues(self) -> None:
+        html = ('<p>下面这张示意图展示了当前流程中信息流的走向。</p>'
+                '<figure class="figure"><img src="../assets/x.png" alt="图"><figcaption>图 1　现有流程</figcaption></figure>'
+                '<ol class="steps"><li>第一步导入素材</li><li>第二步完成结构设计</li></ol>')
+        pages = [["下面这张示意图展示了当前流程中信息流的走向。", "图 1　现有流程", "第一步导入素材", "第二步完成结构设计"]]
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self._issues(tmp, html, pages), [])
+
+
+class DomRecordTests(unittest.TestCase):
+    """Package A: measured clipping and overlap become blocking issues."""
+
+    def test_clipped_and_overlapping_text_become_errors(self) -> None:
+        findings = [
+            {"code": "text_clipped", "section": {"index": 1}, "selector": "div:nth-of-type(1)", "tag": "div", "value": 14},
+            {"code": "text_overlap", "section": {"index": 1}, "selector": "p:nth-of-type(1) | p:nth-of-type(2)",
+             "tag": "p", "value": 320},
+        ]
+        issues = checks_dom._records(findings, {1: {"id": "sec-10"}})
+        self.assertEqual([record["code"] for record in issues], ["text_clipped", "text_overlap"])
+        self.assertTrue(all(record["severity"] == "error" and record["section"] == "sec-10" for record in issues))
+        self.assertIn("14px", issues[0]["message"])
+        self.assertIn("320px", issues[1]["message"])
 
 
 class TemplateToolTests(unittest.TestCase):

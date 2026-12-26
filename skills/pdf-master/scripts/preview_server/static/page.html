@@ -29,9 +29,102 @@ __CSS__
       <span class="hint">只读预览：批注不会改动文档</span>
     </div>
     <div class="stage" id="stage">
-      __PAGE_IMG__
+      <div class="page-wrap" id="pageWrap">
+        __PAGE_IMG__
+        <div class="figure-overlay" id="figureOverlay" hidden><span id="figureOverlayLabel"></span></div>
+      </div>
       __EMPTY_HINT__
     </div>
+    <section class="figures" id="figurePanel" aria-label="图表替换与锁定">
+      <div class="figures-head">
+        <h2>图表替换与锁定</h2>
+        <span class="badge" id="figureCount">0</span>
+        <span class="hint" id="figureHint">选择一个图表后可上传替换图、裁剪、锁定或撤销。</span>
+      </div>
+      <div class="figures-body">
+        <ul id="figureList" class="figure-list">
+          <li class="empty-item">尚未加载图表。</li>
+        </ul>
+        <div class="figure-editor" id="figureEditor" hidden>
+          <div class="figure-summary" id="figureSummary"></div>
+          <div class="figure-action-row">
+            <label class="field"><span class="field-label">操作</span>
+              <select id="figAction" name="figAction">
+                <option value="replace">替换 replace</option>
+                <option value="candidate">候选 candidate</option>
+                <option value="crop">裁剪 crop</option>
+                <option value="lock">锁定 lock</option>
+                <option value="unlock">解锁 unlock</option>
+                <option value="undo">撤销 undo</option>
+              </select>
+            </label>
+            <label class="field"><span class="field-label">适应方式</span>
+              <select id="figFit" name="figFit">
+                <option value="contain">完整显示 contain</option>
+                <option value="cover">裁剪填充 cover（需宽高比）</option>
+              </select>
+            </label>
+          </div>
+          <div class="figure-fields" id="figReplaceFields">
+            <label class="field"><span class="field-label">本地图片（PNG / JPEG / WebP，≤8 MiB）</span>
+              <input id="figFile" type="file" accept="image/png,image/jpeg,image/webp">
+            </label>
+            <p class="msg" id="figUploadMsg" role="status" aria-live="polite"></p>
+          </div>
+          <div class="figure-fields" id="figCandidateFields" hidden>
+            <label class="field"><span class="field-label">本地候选</span>
+              <select id="figCandidate" name="figCandidate"></select>
+            </label>
+            <p class="msg" id="figCandidateMeta"></p>
+          </div>
+          <div class="figure-fields" id="figCropFields">
+            <div class="row">
+              <label class="field"><span class="field-label">焦点 X（0–1）</span>
+                <input id="figFocusX" type="number" min="0" max="1" step="0.05" value="0.5">
+              </label>
+              <label class="field"><span class="field-label">焦点 Y（0–1）</span>
+                <input id="figFocusY" type="number" min="0" max="1" step="0.05" value="0.5">
+              </label>
+            </div>
+            <label class="field"><span class="field-label">裁剪宽高比（如 3:2；cover 必填）</span>
+              <input id="figAspect" type="text" placeholder="3:2" maxlength="40">
+            </label>
+          </div>
+          <div class="figure-fields" id="figTextFields">
+            <label class="field"><span class="field-label">图注（留空沿用正文图注）</span>
+              <input id="figCaption" type="text" maxlength="1000">
+            </label>
+            <label class="field"><span class="field-label">替代文本 alt（留空沿用正文）</span>
+              <input id="figAlt" type="text" maxlength="1000">
+            </label>
+            <div class="row">
+              <label class="field"><span class="field-label">来源署名 attribution</span>
+                <input id="figAttribution" type="text" maxlength="1000">
+              </label>
+              <label class="field"><span class="field-label">许可 license</span>
+                <input id="figLicense" type="text" maxlength="1000">
+              </label>
+            </div>
+          </div>
+          <label class="check"><input id="figNoLock" type="checkbox"> 不自动锁定（--no-lock）</label>
+          <label class="check"><input id="figVerify" type="checkbox" checked> 在临时副本上试运行并估算分页</label>
+          <div class="actions-row">
+            <button type="button" id="figPreviewBtn" class="btn primary">预览对比</button>
+            <button type="button" id="figRecordBtn" class="btn" disabled>记录为请求</button>
+            <button type="button" id="figLockBtn" class="btn">锁定</button>
+            <button type="button" id="figUnlockBtn" class="btn">解锁</button>
+            <button type="button" id="figUndoBtn" class="btn">撤销</button>
+          </div>
+          <p class="msg" id="figMsg" role="status" aria-live="polite"></p>
+          <div class="figure-result" id="figResult" hidden>
+            <p class="fig-status" id="figStatus"></p>
+            <ul class="fig-notes" id="figNotes"></ul>
+            <div class="fig-compare-wrap"><img id="figCompare" class="fig-compare" alt="替换前后对比图" hidden></div>
+            <p class="hint" id="figPagination"></p>
+          </div>
+        </div>
+      </div>
+    </section>
   </section>
   <aside class="panel" aria-label="批注">
     <h2>添加批注</h2>

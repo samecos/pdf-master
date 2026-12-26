@@ -14,6 +14,8 @@
     python pdf_project.py info <project>
     python pdf_project.py next-commands <project> [--stage init|author|verify|publish]
     python pdf_project.py section-context <project> <section-id>
+    python pdf_project.py figures <project> [--section ID]
+    python pdf_project.py match-figures <project> [--section ID] [--vision-response FILE]
     python pdf_project.py components
     python pdf_project.py doctor
 
@@ -34,7 +36,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from pdfm import (  # noqa: E402
-    browser, builder, cli, frontmatter, pipeline, postprocess, preview, project as project_module,
+    browser, builder, cli, figures, frontmatter, pipeline, postprocess, preview, project as project_module,
     spec, theme, tokens as tokens_module, vocabulary,
 )
 from pdfm.console import emit, warn  # noqa: E402
@@ -52,20 +54,26 @@ def _quote(path: Path | str) -> str:
     return f'"{posix(path)}"'
 
 
+def _load_report(project: project_module.Project) -> dict[str, Any] | None:
+    """Return the publishable report, or ``None`` when it is missing or unreadable."""
+    if not project.report_path.is_file():
+        return None
+    try:
+        return json.loads(project.report_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+
+
 def detect_stage(project: project_module.Project) -> str:
     """Return the stage a project is ready for."""
     from pdfm.builder import discover
 
     if not discover(project.content):
         return "init"
-    report = None
-    if project.report_path.is_file():
-        try:
-            report = json.loads(project.report_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            report = None
+    report = _load_report(project)
     if report and report.get("status") == "passed" and project.draft_pdf.is_file():
-        if (report.get("pdf") or {}).get("sha256") == pipeline.sha256(project.draft_pdf):
+        if (report.get("pdf") or {}).get("sha256") == pipeline.sha256(project.draft_pdf) \
+                and pipeline.inputs_status(project, report)["state"] == "current":
             return "publish"
     if project.manifest_path.is_file():
         return "verify"
@@ -98,7 +106,15 @@ def next_commands(project: project_module.Project, stage: str | None = None) -> 
     }
     if stage not in table:
         fail("unknown_stage", f"Unknown stage '{stage}'.", hint="Use init, author, verify or publish.")
-    return {"stage": stage, **table[stage]}
+    report = _load_report(project)
+    inputs = pipeline.inputs_status(project, report)
+    notes = list(table[stage]["notes"])
+    if inputs["state"] == "stale":
+        paths = ", ".join(item["path"] for item in inputs["changed"][:5])
+        notes.append(f"Inputs changed since the last verification ({paths}); quick-verify again before publishing.")
+    elif inputs["state"] == "unverified" and report is not None:
+        notes.append("The latest report carries no input record; quick-verify again before publishing.")
+    return {"stage": stage, **table[stage], "notes": notes, "inputs": inputs}
 
 
 # -- handlers ---------------------------------------------------------------
@@ -379,12 +395,7 @@ def cmd_quick_verify(args: argparse.Namespace) -> int:
 def cmd_info(args: argparse.Namespace) -> int:
     project = project_module.load(args.project)
     content_files = builder.discover(project.content)
-    report = None
-    if project.report_path.is_file():
-        try:
-            report = json.loads(project.report_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            report = None
+    report = _load_report(project)
     exports = sorted(p.name for p in project.exports.iterdir()) if project.exports.is_dir() else []
     payload = {
         "ok": True,
@@ -438,6 +449,53 @@ def cmd_section_context(args: argparse.Namespace) -> int:
         f"tables: {section['tables']}",
         "Headings: " + (", ".join(f"h{h['level']} {h['text']}" for h in headings) or "(none)"),
     ]))
+    return 0
+
+
+def cmd_figures(args: argparse.Namespace) -> int:
+    project = project_module.load(args.project)
+    payload = {"ok": True, **figures.inventory(project, section=args.section)}
+    project.record(TOOL, sys.argv[1:], {"figures": len(payload["figures"]), "issues": len(payload["issues"])})
+    lines = [f"Figures: {len(payload['figures'])}  record: {payload['record'] or '(none)'}"]
+    for item in payload["figures"]:
+        binding = item.get("binding") or {}
+        state = (f"binding r{binding.get('revision')} {binding.get('status')}"
+                 + (" locked" if binding.get("locked") else "")) if binding else "unbound"
+        lines.append(f"  {item['id']}  [{item['section']}#{item['ordinal']}]  {item['intent']}  "
+                     f"{state}  asset: {item.get('asset') or '(inline)'}")
+    for issue in payload["issues"][:20]:
+        lines.append(f"  {issue['severity']} {issue['code']}: {issue['message']}")
+    emit(payload, args.json, human="\n".join(lines))
+    return 0
+
+
+def cmd_match_figures(args: argparse.Namespace) -> int:
+    project = project_module.load(args.project)
+    vision_responses: Any = None
+    if args.vision_response:
+        try:
+            vision_responses = json.loads(Path(args.vision_response).read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError) as exc:
+            fail("vision_response_invalid", f"Cannot read vision responses: {exc}",
+                 hint="Pass a JSON list of responses or an object keyed by request_id.")
+    payload = {"ok": True, **figures.match_project(project, section=args.section,
+                                                    vision_responses=vision_responses)}
+    project.record(TOOL, sys.argv[1:], {"figures": payload["summary"]["total"],
+                                        "approved": payload["summary"]["approved"],
+                                        "deferred": payload["summary"]["deferred"]})
+    summary = payload["summary"]
+    lines = [f"Matched {summary['total']} figure(s): approved {summary['approved']}, deferred {summary['deferred']}, "
+             f"needs_review {summary['needs_review']}, omitted {summary['omitted']}, locked {summary['locked']}  "
+             f"(offline: {payload['offline']}, vision: {'available' if payload['vision']['available'] else 'unavailable'})"]
+    for item in payload["figures"]:
+        choice = item.get("selection") or item.get("recommended")
+        choice_id = choice["id"] if choice else "(none)"
+        lines.append(f"  {item['figure_id']}: {item['status']} -> {choice_id}  ({item['reason']})")
+        for alternative in item.get("alternatives", [])[:3]:
+            lines.append(f"      alt {alternative['id']}: {alternative.get('reason', '')}")
+    for omission in payload["omissions"]:
+        lines.append(f"  omitted {omission['figure_id']}: {omission['reason']} (fallback {omission['fallback']})")
+    emit(payload, args.json, human="\n".join(lines))
     return 0
 
 
@@ -600,6 +658,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("section_id")
     p.add_argument("--json", action="store_true")
     p.set_defaults(handler=cmd_section_context)
+
+    p = sub.add_parser("figures", help="List figure placements, resolved bindings and planning records")
+    p.add_argument("project")
+    p.add_argument("--section", help="Filter by section id or figure id")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(handler=cmd_figures)
+
+    p = sub.add_parser("match-figures", help="Plan, match and rank local figure candidates (offline by default)")
+    p.add_argument("project")
+    p.add_argument("--section", help="Filter by section id or figure id")
+    p.add_argument("--vision-response", metavar="FILE",
+                   help="JSON vision responses keyed by request_id; without it the command defers approval")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(handler=cmd_match_figures)
 
     p = sub.add_parser("components", help="Print the component vocabulary")
     p.add_argument("--json", action="store_true")

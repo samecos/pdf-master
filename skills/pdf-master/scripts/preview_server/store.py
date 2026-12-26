@@ -23,6 +23,8 @@ ANNOTATION_FILE = "annotations.jsonl"
 KINDS: tuple[str, ...] = ("wording", "data", "layout", "style", "figure", "other")
 MAX_NOTE = 2000
 PUBLIC_FIELDS = ("id", "page", "section", "kind", "note", "ts")
+FIGURE_FIELDS = ("request_id", "figure_id", "action", "expected_revision", "draft_digest", "upload",
+                 "candidate", "fit", "focus", "aspect", "caption", "alt", "attribution", "license")
 _WRITE_LOCK = threading.Lock()
 
 
@@ -71,7 +73,7 @@ def fold(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         if not isinstance(ann_id, str) or not ann_id:
             continue
         if "page" in item and "note" in item:
-            current[ann_id] = {
+            entry = {
                 "id": ann_id,
                 "page": item.get("page"),
                 "section": item.get("section"),
@@ -80,14 +82,23 @@ def fold(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
                 "ts": str(item.get("ts") or ""),
                 "status": str(item.get("status") or "pending"),
             }
+            # Old notes stay readable; new figure requests keep their extra fields.
+            for key in FIGURE_FIELDS:
+                if key in item and item.get(key) is not None:
+                    entry[key] = item[key]
+            current[ann_id] = entry
         elif ann_id in current and isinstance(item.get("status"), str):
             current[ann_id]["status"] = item["status"]
     return current
 
 
 def public(item: dict[str, Any]) -> dict[str, Any]:
-    """Return the public view of one annotation."""
-    return {key: item.get(key) for key in PUBLIC_FIELDS}
+    """Return the public view of one annotation (figure request fields only when present)."""
+    view = {key: item.get(key) for key in PUBLIC_FIELDS}
+    for key in FIGURE_FIELDS:
+        if key in item:
+            view[key] = item[key]
+    return view
 
 
 def summary(project: Project) -> dict[str, Any]:
@@ -106,9 +117,13 @@ def _write_line(project: Project, record: dict[str, Any]) -> None:
 
 
 def append_annotation(
-    project: Project, *, page: int, section: str | None, kind: str, note: str
+    project: Project, *, page: int, section: str | None, kind: str, note: str, **extra: Any
 ) -> dict[str, Any]:
-    """Append one pending annotation record and return it."""
+    """Append one pending annotation record and return it.
+
+    Figure requests add request_id, figure_id, action, expected_revision,
+    draft_digest and their action options. Old notes pass no extra fields.
+    """
     with _WRITE_LOCK:
         existing = fold(read_records(project))
         ann_id = new_id()
@@ -123,6 +138,9 @@ def append_annotation(
             "note": note,
             "status": "pending",
         }
+        for key in FIGURE_FIELDS:
+            if key in extra and extra[key] is not None:
+                record[key] = extra[key]
         _write_line(project, record)
     return record
 

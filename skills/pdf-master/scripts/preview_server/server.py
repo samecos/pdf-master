@@ -17,14 +17,32 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from pdfm import figures as figures_module
+from pdfm.errors import PdfmError
 from pdfm.project import Project
 
 from . import page as page_module, state as state_module, store
 
 MAX_BODY = 64 * 1024
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+MAX_UPLOAD_PIXELS = 24_000_000
+MAX_UPLOAD_SIDE = 12000
 MAX_SECTION = 120
+MAX_FIGURE_TEXT = 1000
 PAGE_NAME_RE = re.compile(r"^p\d{3,}\.png$")
+FIGURE_ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
+FIGURE_ACTIONS = ("replace", "candidate", "crop", "lock", "unlock", "undo")
+UPLOAD_NAME_RE = re.compile(r"^upload-[0-9a-f]{16,64}\.(png|jpg|webp)$")
+REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{3,80}$")
+FIGURE_PAYLOAD_KEYS = ("action", "figure_id", "upload", "candidate", "expected_revision", "draft_digest",
+                       "request_id", "fit", "focus", "aspect", "caption", "alt", "attribution", "license")
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
+
+
+def _asset_tool():
+    import figure_assets
+
+    return figure_assets
 
 
 def error_payload(
@@ -42,10 +60,20 @@ def error_payload(
     return {"ok": False, "error": error}
 
 
+def _figure_request_present(payload: dict[str, Any]) -> bool:
+    return any(key in payload for key in FIGURE_PAYLOAD_KEYS)
+
+
 def validate_annotation(
-    payload: Any, pages: int, sections: list[dict[str, str]]
+    payload: Any, pages: int, sections: list[dict[str, str]],
+    figures: list[dict[str, Any]] | None = None, draft_digest: str | None = None,
+    upload_lookup: Any = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    """Validate a ``POST /api/annotations`` body; return ``(fields, error_payload)``."""
+    """Validate a ``POST /api/annotations`` body; return ``(fields, error_payload)``.
+
+    Old notes keep their exact field set. A ``kind: "figure"`` request adds the
+    figure id, expected revision, draft digest, request id and action options.
+    """
     if not isinstance(payload, dict):
         return None, error_payload("invalid_payload", "Request body must be a JSON object.")
 
@@ -68,11 +96,16 @@ def validate_annotation(
             details={"kind": kind},
         )
 
-    note = payload.get("note")
+    figure_fields = _figure_request_present(payload)
+    is_figure_request = kind == "figure" and figure_fields
+    note = payload.get("note", "" if is_figure_request else None)
     if not isinstance(note, str):
         return None, error_payload("invalid_note", "note must be a string.")
     note = note.strip()
-    if not 1 <= len(note) <= store.MAX_NOTE:
+    if is_figure_request:
+        if len(note) > store.MAX_NOTE:
+            return None, error_payload("invalid_note", f"note must be at most {store.MAX_NOTE} characters.")
+    elif not 1 <= len(note) <= store.MAX_NOTE:
         return None, error_payload(
             "invalid_note",
             f"note must be 1-{store.MAX_NOTE} characters after trimming (got {len(note)}).",
@@ -101,7 +134,114 @@ def validate_annotation(
                 details={"length": len(clean_section)},
             )
 
-    return {"page": page, "section": clean_section, "kind": kind, "note": note}, None
+    if figure_fields and kind != "figure":
+        return None, error_payload("invalid_figure_request", "Figure request fields require kind 'figure'.")
+    if not is_figure_request:
+        return {"page": page, "section": clean_section, "kind": kind, "note": note}, None
+
+    action = payload.get("action")
+    if not isinstance(action, str) or action.strip().lower() not in FIGURE_ACTIONS:
+        return None, error_payload("invalid_figure_action",
+                                   "action must be one of: " + ", ".join(FIGURE_ACTIONS) + ".",
+                                   details={"action": action})
+    action = action.strip().lower()
+    figure_id = payload.get("figure_id")
+    if not isinstance(figure_id, str) or not FIGURE_ID_RE.match(figure_id.strip()):
+        return None, error_payload("invalid_figure", "figure_id must be a known figure id.",
+                                   details={"figure_id": figure_id})
+    figure_id = figure_id.strip()
+    figure_entry: dict[str, Any] | None = None
+    if figures is not None:
+        known_figures = {str(item.get("id")): item for item in figures if isinstance(item, dict)}
+        if figure_id not in known_figures:
+            return None, error_payload("invalid_figure", f"Unknown figure '{figure_id}'.",
+                                       details={"figure_id": figure_id, "known": sorted(known_figures)})
+        figure_entry = known_figures[figure_id]
+    current_revision = int((figure_entry or {}).get("revision") or 0)
+    expected_revision = payload.get("expected_revision")
+    if expected_revision is None:
+        expected_revision = current_revision
+    if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0:
+        return None, error_payload("invalid_figure_revision", "expected_revision must be an integer >= 0.",
+                                   details={"expected_revision": expected_revision})
+    digest = payload.get("draft_digest")
+    if digest is None or digest == "":
+        digest = str(draft_digest or "")
+    if not isinstance(digest, str) or len(digest) > 128 or any(ch.isspace() for ch in digest):
+        return None, error_payload("invalid_draft_digest", "draft_digest must be a non-empty digest string.",
+                                   details={"draft_digest": digest})
+    request_id = payload.get("request_id")
+    if request_id is None or request_id == "":
+        request_id = f"req-{secrets.token_hex(8)}"
+    if not isinstance(request_id, str) or not REQUEST_ID_RE.match(request_id):
+        return None, error_payload("invalid_request_id", "request_id must be 4-80 safe characters.",
+                                   details={"request_id": request_id})
+    if "file" in payload or "path" in payload:
+        return None, error_payload("invalid_upload",
+                                   "Browser figure requests use a server-assigned upload id, not file paths.")
+
+    extras: dict[str, Any] = {"action": action, "figure_id": figure_id,
+                              "expected_revision": expected_revision, "draft_digest": digest,
+                              "request_id": request_id}
+    if action == "replace":
+        upload = payload.get("upload")
+        if not isinstance(upload, str) or not UPLOAD_NAME_RE.match(upload):
+            return None, error_payload("invalid_upload",
+                                       "replace needs a server-assigned upload id from /api/figures/upload.",
+                                       details={"upload": upload})
+        if upload_lookup is not None and not upload_lookup(upload):
+            return None, error_payload("invalid_upload", f"Upload '{upload}' was not found in the intake.",
+                                       details={"upload": upload})
+        extras["upload"] = upload
+    if action == "candidate":
+        candidate = payload.get("candidate")
+        if not isinstance(candidate, str) or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$", candidate):
+            return None, error_payload("invalid_candidate", "candidate must be a candidate id from /api/figures.",
+                                       details={"candidate": candidate})
+        extras["candidate"] = candidate
+    if action in ("replace", "candidate", "crop"):
+        fit = payload.get("fit")
+        if fit is not None:
+            if not isinstance(fit, str) or fit.strip().lower() not in figures_module.FITS:
+                return None, error_payload("invalid_fit", "fit must be 'contain' or 'cover'.", details={"fit": fit})
+            extras["fit"] = fit.strip().lower()
+        focus = payload.get("focus")
+        if focus is not None:
+            if isinstance(focus, str):
+                parts = [part for part in re.split(r"[\s,]+", focus.strip()) if part]
+            elif isinstance(focus, (list, tuple)) and len(focus) == 2:
+                parts = list(focus)
+            else:
+                parts = []
+            try:
+                pair = [float(parts[0]), float(parts[1])] if len(parts) == 2 else []
+            except (TypeError, ValueError):
+                pair = []
+            if len(pair) != 2 or any(isinstance(v, bool) for v in parts) or not all(0.0 <= v <= 1.0 for v in pair):
+                return None, error_payload("invalid_focus", "focus must be two numbers in [0, 1].", details={"focus": focus})
+            extras["focus"] = pair
+        aspect = payload.get("aspect")
+        if aspect is not None:
+            normalized = figures_module.normalize_aspect(aspect)
+            if normalized is None:
+                return None, error_payload("invalid_aspect",
+                                           "aspect must be '3:2', a positive number or [w, h].",
+                                           details={"aspect": aspect})
+            extras["aspect"] = normalized
+    if action in ("replace", "candidate"):
+        for key in ("caption", "alt", "attribution", "license"):
+            if key in payload and payload[key] is not None:
+                value = payload[key]
+                if not isinstance(value, str) or len(value) > MAX_FIGURE_TEXT:
+                    return None, error_payload("invalid_figure_field",
+                                               f"{key} must be a string of at most {MAX_FIGURE_TEXT} characters.",
+                                               details={"field": key})
+                extras[key] = value.strip()
+    if not note:
+        note = f"{action} {figure_id}"[:store.MAX_NOTE]
+    fields: dict[str, Any] = {"page": page, "section": clean_section, "kind": kind, "note": note}
+    fields.update(extras)
+    return fields, None
 
 
 class PreviewHandler(BaseHTTPRequestHandler):
@@ -167,6 +307,10 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self._send_json(200, state_module.collect_state(self.project))
         elif path == "/api/ping":
             self._send_json(200, {"ok": True, "pid": os.getpid()})
+        elif path == "/api/figures":
+            self._figures_state()
+        elif path.startswith("/api/figures/preview/") and path.endswith(".png"):
+            self._serve_figure_preview(path[len("/api/figures/preview/"):-4])
         elif path == "/draft.pdf":
             self._serve_draft()
         elif path.startswith("/pages/"):
@@ -185,6 +329,10 @@ class PreviewHandler(BaseHTTPRequestHandler):
         path = unquote(urlsplit(self.path).path)
         if path == "/api/annotations":
             self._create_annotation()
+        elif path == "/api/figures/upload":
+            self._upload_figure_file()
+        elif path == "/api/figures/preview":
+            self._preview_figure()
         elif path == "/api/shutdown":
             self._shutdown()
         elif path.startswith("/api/"):
@@ -211,7 +359,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
             return
         self._send(200, target.read_bytes(), "image/png")
 
-    def _read_body(self) -> tuple[bytes | None, dict[str, Any] | None]:
+    def _read_body(self, limit: int = MAX_BODY,
+                   too_large_code: str = "payload_too_large") -> tuple[bytes | None, dict[str, Any] | None]:
         raw_length = self.headers.get("Content-Length")
         try:
             length = int(raw_length) if raw_length is not None else 0
@@ -219,11 +368,11 @@ class PreviewHandler(BaseHTTPRequestHandler):
             return None, error_payload("invalid_request", "Content-Length must be an integer.")
         if length < 0:
             return None, error_payload("invalid_request", "Content-Length must not be negative.")
-        if length > MAX_BODY:
+        if length > limit:
             return None, error_payload(
-                "payload_too_large",
-                f"Request body exceeds {MAX_BODY} bytes.",
-                details={"limit": MAX_BODY},
+                too_large_code,
+                f"Request body exceeds {limit} bytes.",
+                details={"limit": limit},
             )
         return (self.rfile.read(length) if length else b""), None
 
@@ -240,16 +389,133 @@ class PreviewHandler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             self._send_error(400, "invalid_json", f"Request body is not valid JSON: {exc}")
             return
+        asset_tool = _asset_tool()
+        figures_state = state_module.figures(self.project)
+
+        def upload_lookup(name: str) -> bool:
+            path = asset_tool.intake_path(self.project, name)
+            return path is not None and path.is_file()
+
         fields, problem = validate_annotation(
             payload,
             len(state_module.page_numbers(self.project)),
             state_module.sections(self.project),
+            figures=figures_state,
+            draft_digest=state_module.draft_digest(self.project),
+            upload_lookup=upload_lookup,
         )
         if problem is not None:
             self._send_json(400, problem)
             return
         record = store.append_annotation(self.project, **fields)
-        self._send_json(200, {"ok": True, "id": record["id"]})
+        response: dict[str, Any] = {"ok": True, "id": record["id"]}
+        if record.get("request_id"):
+            response["request_id"] = record["request_id"]
+        self._send_json(200, response)
+
+    # -- figure asset endpoints -----------------------------------------
+    def _figures_state(self) -> None:
+        self._send_json(200, {
+            "ok": True,
+            "figures": state_module.figures(self.project),
+            "draft_digest": state_module.draft_digest(self.project),
+            "preview_dpi": state_module.page_dpi(),
+            "upload_token": self.server.upload_token,
+            "upload_limits": {
+                "max_bytes": MAX_UPLOAD_BYTES,
+                "max_pixels": MAX_UPLOAD_PIXELS,
+                "max_side": MAX_UPLOAD_SIDE,
+                "formats": ["PNG", "JPEG", "WEBP"],
+            },
+        })
+
+    def _serve_figure_preview(self, name: str) -> None:
+        payload = self.server.previews.get(name)
+        if not isinstance(payload, (bytes, bytearray)):
+            self._send_text(404, "Not found.")
+            return
+        self._send(200, bytes(payload), "image/png")
+
+    def _upload_figure_file(self) -> None:
+        token = (self.headers.get("X-Upload-Token") or "").encode("utf-8")
+        if not secrets.compare_digest(token, self.server.upload_token.encode("utf-8")):
+            self._send_error(403, "forbidden_upload_token", "Missing or invalid X-Upload-Token header.")
+            return
+        body, problem = self._read_body(limit=MAX_UPLOAD_BYTES, too_large_code="upload_too_large")
+        if problem is not None:
+            code = problem.get("error", {}).get("code")
+            self._send_json(413 if code == "upload_too_large" else 400, problem)
+            return
+        if not body:
+            self._send_error(400, "upload_invalid_image", "Upload body is empty.")
+            return
+        asset_tool = _asset_tool()
+        try:
+            info = asset_tool.store_intake_upload(self.project, body)
+        except PdfmError as exc:
+            status = 413 if exc.code in ("figure_image_too_large", "figure_image_too_many_pixels") else 400
+            self._send_error(status, exc.code, exc.message, hint=getattr(exc, "hint", None),
+                             details=getattr(exc, "details", None))
+            return
+        self._send_json(200, {
+            "ok": True,
+            **info,
+            "limits": {"max_bytes": MAX_UPLOAD_BYTES, "max_pixels": MAX_UPLOAD_PIXELS,
+                       "max_side": MAX_UPLOAD_SIDE},
+        })
+
+    def _preview_figure(self) -> None:
+        body, problem = self._read_body()
+        if problem is not None:
+            self._send_json(400, problem)
+            return
+        if not body:
+            self._send_error(400, "invalid_json", "Request body is empty; send a JSON object.")
+            return
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            self._send_error(400, "invalid_json", f"Request body is not valid JSON: {exc}")
+            return
+        if not isinstance(payload, dict):
+            self._send_error(400, "invalid_payload", "Request body must be a JSON object.")
+            return
+        if "file" in payload or "path" in payload:
+            self._send_error(400, "invalid_upload",
+                             "The preview page uses a server-assigned upload id, not file paths.")
+            return
+        figure_id = payload.get("figure_id")
+        action = payload.get("action")
+        if not isinstance(figure_id, str) or not figure_id.strip():
+            self._send_error(400, "invalid_figure", "figure_id is required.")
+            return
+        if not isinstance(action, str) or action.strip().lower() not in FIGURE_ACTIONS:
+            self._send_error(400, "invalid_figure_action",
+                             "action must be one of: " + ", ".join(FIGURE_ACTIONS) + ".")
+            return
+        options = {key: payload.get(key) for key in
+                   ("upload", "candidate", "fit", "focus", "aspect", "caption", "alt",
+                    "attribution", "license")}
+        options["no_lock"] = bool(payload.get("no_lock", False))
+        verify = payload.get("verify", True)
+        asset_tool = _asset_tool()
+        try:
+            receipt = asset_tool.preview_action(
+                self.project, figure_id.strip(), action.strip().lower(), options,
+                verify_copy=bool(verify), include_image_bytes=True,
+            )
+        except PdfmError as exc:
+            self._send_error(400, exc.code, exc.message, hint=getattr(exc, "hint", None),
+                             details=getattr(exc, "details", None))
+            return
+        image_bytes = receipt.pop("_image_bytes", None)
+        if isinstance(image_bytes, (bytes, bytearray)):
+            token = f"img-{secrets.token_hex(8)}"
+            self.server.store_preview(token, bytes(image_bytes))
+            receipt["image_url"] = f"/api/figures/preview/{token}.png"
+        else:
+            receipt["image_url"] = None
+        self._send_json(200, receipt)
 
     def _shutdown(self) -> None:
         token = (self.headers.get("X-Preview-Token") or "").encode("utf-8")
@@ -271,10 +537,27 @@ class PreviewHTTPServer(ThreadingHTTPServer):
     # On Windows SO_REUSEADDR lets two processes share a port; refuse that.
     allow_reuse_address = os.name != "nt"
 
-    def __init__(self, project: Project, port: int = 0, token: str | None = None) -> None:
+    def __init__(
+        self,
+        project: Project,
+        port: int = 0,
+        token: str | None = None,
+        upload_token: str | None = None,
+    ) -> None:
         self.project = project
         self.token = token or secrets.token_hex(16)
+        self.upload_token = upload_token or secrets.token_hex(16)
+        self.previews: dict[str, bytes] = {}
+        self._previews_lock = threading.Lock()
         super().__init__(("127.0.0.1", int(port)), PreviewHandler)
+
+    def store_preview(self, token: str, payload: bytes) -> None:
+        """Keep a bounded number of in-memory comparison images for the page."""
+        with self._previews_lock:
+            self.previews[token] = bytes(payload)
+            while len(self.previews) > 16:
+                oldest = next(iter(self.previews))
+                self.previews.pop(oldest, None)
 
     def server_bind(self) -> None:
         # Skip HTTPServer's socket.getfqdn() lookup: this server is IP-literal only.
@@ -292,6 +575,11 @@ class PreviewHTTPServer(ThreadingHTTPServer):
         return f"http://127.0.0.1:{self.port}/"
 
 
-def make_server(project: Project, port: int = 0, token: str | None = None) -> PreviewHTTPServer:
+def make_server(
+    project: Project,
+    port: int = 0,
+    token: str | None = None,
+    upload_token: str | None = None,
+) -> PreviewHTTPServer:
     """Create (but do not start) a preview server bound to 127.0.0.1."""
-    return PreviewHTTPServer(project, port=port, token=token)
+    return PreviewHTTPServer(project, port=port, token=token, upload_token=upload_token)

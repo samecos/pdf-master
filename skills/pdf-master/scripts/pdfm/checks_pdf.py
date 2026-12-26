@@ -12,6 +12,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+import lxml.html
+
 from . import pagemap
 from .vocabulary import issue
 
@@ -44,6 +46,167 @@ def _flow_blocks(page: Any, top: float, bottom: float) -> list[dict[str, Any]]:
             "size": spans[0]["size"] if spans else 0.0,
         })
     return rows
+
+
+def _text_of(element: Any) -> str:
+    """Return an element's text with collapsed whitespace."""
+    return " ".join("".join(element.itertext()).split())
+
+
+def _locate(page_text: list[str], text: str, tail: bool = False) -> int | None:
+    """Return the 1-based page that carries ``text`` ignoring whitespace, or ``None``."""
+    needle = _normalize(text)
+    if not needle:
+        return None
+    sizes = [size for size in (40, 24, 12, 6) if len(needle) >= size] or [len(needle)]
+    for size in sizes:
+        part = needle[-size:] if tail else needle[:size]
+        for number, page in enumerate(page_text, start=1):
+            if part in page:
+                return number
+    return None
+
+
+def _title_lines(doc: Any, text: str) -> tuple[int, list[str]] | None:
+    """Return the page and the visual lines that carry a title, or ``None``."""
+    for number, page in enumerate(doc, start=1):
+        for block in page.get_text("dict").get("blocks", []):
+            if block.get("type") != 0:
+                continue
+            lines = ["".join(span.get("text", "") for span in line.get("spans", []))
+                     for line in block.get("lines", [])]
+            for start in range(len(lines)):
+                joined = ""
+                for end in range(start, len(lines)):
+                    joined += _normalize(lines[end])
+                    if len(joined) >= len(text):
+                        if joined == text:
+                            return number, lines[start:end + 1]
+                        break
+    return None
+
+
+def _block_issues(doc: Any, page_text: list[str], html_path: Path) -> list[dict[str, Any]]:
+    """Return issues for captions, split blocks and title breaks that the PDF can show.
+
+    Every finding here is measured on the rendered pages against the built
+    document: a caption that is not extractable, a figure that left the
+    paragraph introducing it, a short sequence that spans pages, a table that
+    continues without its header, and a title whose last line is left with a
+    single character.
+    """
+    if not html_path.is_file():
+        return []
+    root = lxml.html.fromstring(html_path.read_text(encoding="utf-8"))
+    issues: list[dict[str, Any]] = []
+
+    for figure in root.iter("figure"):
+        caption = figure.find("figcaption")
+        if caption is None:
+            continue
+        text = _text_of(caption)
+        if not text:
+            continue
+        page = _locate(page_text, text)
+        if page is None:
+            issues.append(issue(
+                "caption_text_missing",
+                f"Caption '{text[:40]}' is not extractable from the PDF.",
+                hint="The caption may be clipped, rendered as an image or missing from the draft.",
+            ))
+            continue
+        previous = figure.getprevious()
+        if previous is None or previous.tag not in ("p", "blockquote", "div"):
+            continue
+        intro_page = _locate(page_text, _text_of(previous), tail=True)
+        if intro_page is not None and intro_page != page:
+            record = issue(
+                "figure_context_split",
+                f"The paragraph that introduces the figure on page {page} ends on page {intro_page}.",
+                hint="Keep the claim with its evidence: the figure should follow the paragraph that introduces it.",
+            )
+            record["severity"] = "warning"
+            issues.append(record)
+
+    for group in root.iter("ol", "ul", "div"):
+        classes = (group.get("class") or "").split()
+        if "steps" in classes or "checklist" in classes:
+            item_tag, item_class = "li", None
+        elif "timeline" in classes:
+            item_tag, item_class = "div", "timeline-item"
+        else:
+            continue
+        items = [child for child in group
+                 if child.tag == item_tag and (item_class is None or item_class in (child.get("class") or "").split())]
+        if not 2 <= len(items) <= 4:
+            continue
+        start = _locate(page_text, _text_of(items[0]))
+        if start is None:
+            continue
+        pages = {start}
+        for item in items[1:]:
+            page = _locate(page_text[start - 1:], _text_of(item))
+            if page is not None:
+                pages.add(start + page - 1)
+        if len(pages) > 1:
+            record = issue(
+                "sequence_split",
+                f"A short sequence of {len(items)} items is split across pages {min(pages)}-{max(pages)}.",
+                hint="Keep a short sequence together when it fits a page.",
+            )
+            record["severity"] = "warning"
+            issues.append(record)
+
+    for table in root.iter("table"):
+        head, body = table.find("thead"), table.find("tbody")
+        if head is None or body is None:
+            continue
+        rows = [row for row in body if row.tag == "tr"]
+        if len(rows) < 2:
+            continue
+        header = _normalize(_text_of(head))
+        head_page = _locate(page_text, _text_of(head)) if header else None
+        if head_page is None:
+            continue
+        first = _locate(page_text[head_page - 1:], _text_of(rows[0]))
+        last = _locate(page_text[head_page - 1:], _text_of(rows[-1]), tail=True)
+        if first is None or last is None:
+            continue
+        first, last = head_page + first - 1, head_page + last - 1
+        if last <= first:
+            continue
+        for number in range(first + 1, last + 1):
+            if header not in page_text[number - 1]:
+                issues.append(issue(
+                    "table_header_not_repeated",
+                    f"The table that starts on page {first} continues on page {number} without its header row.",
+                    hint="Keep the header row repeating: thead must stay a table-header-group.",
+                ))
+                break
+
+    for title in root.iter("h1"):
+        text = _normalize(_text_of(title))
+        if len(text) < 4:
+            continue
+        found = _title_lines(doc, text)
+        if found is None:
+            continue
+        number, lines = found
+        if len(lines) < 2:
+            continue
+        lengths = [len(_normalize(line)) for line in lines]
+        last, widest = lengths[-1], max(lengths)
+        cjk = any(ord(ch) > 0x2E7F for ch in text)
+        short = last <= 1 if cjk else (last * 4 < widest and last < 12)
+        if short:
+            record = issue(
+                "title_last_line_short",
+                f"The title '{text[:24]}' leaves a short last line ('{_normalize(lines[-1])}') on page {number}.",
+                hint="Balance the title, shorten it or widen its measure so the last line is not left alone.",
+            )
+            record["severity"] = "warning"
+            issues.append(record)
+    return issues
 
 
 def run(
@@ -225,6 +388,9 @@ def run(
                                    hint="A bleed image can justify a warning; otherwise fix the overflowing block.")
                     record["severity"] = severity
                     issues.append(record)
+
+        # -- captions, split blocks and title breaks ---------------------
+        issues.extend(_block_issues(doc, page_text, pdf_path.parent / "document.html"))
 
         # -- suspected widows and orphans ----------------------------------
         for number in range(1, pages):

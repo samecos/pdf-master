@@ -18,7 +18,8 @@ import lxml.html
 from .paths import DATA_DIR
 
 BUILDER_ATTRS = ("data-pdfm-gen", "data-pdfm-heading", "data-pdfm-section", "data-pdfm-toc", "data-pdfm-probe",
-                 "data-pdfm-page")
+                 "data-pdfm-page", "data-pdfm-figure", "data-pdfm-figure-revision", "data-pdfm-figure-locked",
+                 "data-pdfm-figure-fit", "data-pdfm-figure-focus")
 
 
 @lru_cache(maxsize=1)

@@ -33,8 +33,15 @@ surface falls back to the canonical channel and does not block the route.
 | Vision host absent | No | Skip contact-sheet inspection; rely on the numeric report and say so | No | Verify |
 | Live preview fails to start or is closed | No | Continue; report unavailability | Only if the user requires browser preview | `live-preview` Step 1 |
 | Annotations submitted during generation | No | Defer until the user asks to apply them | User asks | `live-preview` Step 2 |
-| `render_pdf.py --publish-draft` refuses (report missing, failing or stale) | Yes | Re-run `quick-verify`; publish only a passing, current report | No | Publish |
-| `--encrypt` without `PDF_MASTER_OWNER_PASSWORD` | Yes | None; never ask for a password in chat | Set the variable in the harness environment | Publish |
+| `render_pdf.py --publish-draft` refuses (report missing, failing or stale; `inputs_stale`; `inputs_unverified`) | Yes | Re-run `quick-verify`; publish only a passing, current report whose inputs still match the project | No | Publish |
+| `quick-verify` fails with `inputs_changed_during_build` | Yes | Nothing was published; re-run `quick-verify` once the project is stable | No | Verify |
+| `--encrypt` or delivery protection without `PDF_MASTER_OWNER_PASSWORD` (and `PDF_MASTER_USER_PASSWORD` for `open-password`) | Yes | None; never ask for a password in chat | Set the variables in the harness environment | Publish / Delivery |
+| Delivery plan draft verification fails (`delivery_verify_failed`, `watermark_font_missing`, `pagemap_unstable`) | Yes | Nothing was published and staging was removed; fix the named cause and rerun the plan | No | Verify, then Delivery |
+| Delivery plan or option error (`delivery_plan_missing`, `delivery_plan_invalid`, `delivery_output_invalid`, `delivery_option_invalid`, `conflicting_options`, `unknown_permission`) | Yes | Nothing was rendered or published; correct the plan or the flags | No | Delivery |
+| `confidential_delivery_rejected` | Yes | Nothing was written; select only `open-password` PDF outputs or drop `confidential` | Confirm the delivery choice if unclear | Delivery |
+| `derived_output_invalid`, `batch_commit_failed` or `batch_conflict` | Yes | No batch is published; staging and any new batch directory are removed | No | Delivery |
+| Inputs change while a delivery plan runs (`inputs_stale`, `inputs_changed_during_build`, `inputs_unverified`) | Yes | Nothing was published and staging was removed; rerun once the project is stable | No | Verify, then Delivery |
+| Delivery review requested (`--review`, or the user asked to choose or review) | No (not published) | Show filenames, estimated sizes, searchability, password requirement and preview; wait for explicit confirmation | Choose or confirm | Delivery |
 | Fresh, resumed, compacted or unknown context | Yes until rebuilt | Read `project.json`, `validation/report.json`, then `pdf_project.py next-commands` | No | The reported stage |
 
 ---
@@ -68,7 +75,10 @@ substitute a screenshot for real text, and never publish an unverified draft.
 | Content, no `build/manifest.json` | Authoring; run the early build gate |
 | Build exists, no report | `quick-verify` |
 | Report `failed` | The `failed_step` in the report |
-| Report `passed`, draft hash matches | Publish |
+| Report `passed`, draft hash and input record match | Publish |
+| Report `passed`, inputs changed since verification | `quick-verify` |
 | `exports/` has a delivery receipt | Revision round |
+| `exports/batches/<batch>/delivery.json` present | Delivery complete; report the batch receipt |
+| `build/delivery-staging/**` present after an interrupted run | Delivery; rerun the plan (staging is never delivered and a new private directory is used) |
 | Guided: `confirm/stage1.json` only | Guided Step 4 Stage 2 |
 | Guided: `spec_lock.md` present | Guided Step 6 |
