@@ -1,0 +1,92 @@
+{
+  "schema": "pdf-master-deck/1",
+  "id": "manual",
+  "name": "操作手册",
+  "summary": "封面、目录、概述、使用前准备、操作步骤、维护检查等章节，以及故障排查附录与版权页；章节用中文序号，步骤、清单与警告使用内置组件。",
+  "version": "1.0.0",
+  "kind": "manual",
+  "tags": [
+    "manual",
+    "howto",
+    "zh"
+  ],
+  "tokens": {
+    "numbering": {
+      "chapter": "chinese",
+      "figure": "decimal",
+      "table": "decimal"
+    },
+    "page_labels": [
+      {
+        "role": "frontmatter",
+        "style": "r"
+      },
+      {
+        "role": "chapter",
+        "style": "D",
+        "start": 1
+      }
+    ],
+    "toc": {
+      "depth": 2,
+      "leader": true
+    },
+    "outline": {
+      "depth": 3,
+      "exclude_roles": [
+        "cover",
+        "colophon"
+      ]
+    }
+  },
+  "sections": [
+    {
+      "file": "00-cover.md",
+      "role": "cover",
+      "title": "封面",
+      "note": "标题、副标题、眉标；适用版本与发布日期用 meta 设置"
+    },
+    {
+      "file": "01-toc.md",
+      "role": "toc",
+      "title": "目录",
+      "note": "由构建自动生成"
+    },
+    {
+      "file": "02-overview.md",
+      "role": "chapter",
+      "title": "概述",
+      "note": "适用范围、读者对象与安全须知"
+    },
+    {
+      "file": "03-preparation.md",
+      "role": "chapter",
+      "title": "使用前准备",
+      "note": "环境、工具与开始前的检查清单"
+    },
+    {
+      "file": "04-procedures.md",
+      "role": "chapter",
+      "title": "操作步骤",
+      "note": "按任务拆解的编号步骤、确认点与警告"
+    },
+    {
+      "file": "05-maintenance.md",
+      "role": "chapter",
+      "title": "维护与检查",
+      "note": "日常检查清单与周期性维护表"
+    },
+    {
+      "file": "90-troubleshooting.md",
+      "role": "appendix",
+      "title": "故障排查",
+      "note": "现象、可能原因与处理步骤的对照表"
+    },
+    {
+      "file": "99-colophon.md",
+      "role": "colophon",
+      "title": "版本与版权",
+      "note": "适用版本、修订记录与声明"
+    }
+  ]
+}

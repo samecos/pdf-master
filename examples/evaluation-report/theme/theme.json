@@ -1,0 +1,108 @@
+{
+  "page": {
+    "format": "A4",
+    "orientation": "portrait",
+    "margin": {
+      "top": 22,
+      "right": 18,
+      "bottom": 20,
+      "left": 18
+    },
+    "gutter": 0
+  },
+  "typography": {
+    "body": {
+      "family": "\"Times New Roman\", \"Source Han Serif SC\", \"Noto Serif CJK SC\", \"Songti SC\", SimSun, \"STSong\", serif",
+      "size": 10.5,
+      "line_height": 1.75,
+      "align": "justify"
+    },
+    "heading": {
+      "family": "\"Segoe UI\", \"Source Han Sans SC\", \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", \"Hiragino Sans GB\", sans-serif",
+      "weight": 700
+    },
+    "mono": {
+      "family": "Consolas, \"SFMono-Regular\", Menlo, \"Courier New\", monospace",
+      "size": 9
+    },
+    "scale": {
+      "h1": 24,
+      "h2": 16,
+      "h3": 12.5,
+      "h4": 11,
+      "small": 9,
+      "caption": 8.5,
+      "kicker": 8.5,
+      "lead": 12,
+      "cover": 34
+    }
+  },
+  "color": {
+    "ink": "#1c1e21",
+    "ink_muted": "#5b6169",
+    "accent": "#1456c8",
+    "accent_2": "#0b6e55",
+    "surface": "#ffffff",
+    "surface_alt": "#f4f6f9",
+    "rule": "#d5d9df",
+    "link": "#1456c8",
+    "on_accent": "#ffffff",
+    "warn": "#8a5a00",
+    "risk": "#c0392b",
+    "ok": "#0b6e55"
+  },
+  "spacing": {
+    "unit": 4,
+    "paragraph": 4,
+    "block": 7,
+    "section": 12
+  },
+  "numbering": {
+    "chapter": "chinese",
+    "figure": "decimal",
+    "table": "decimal"
+  },
+  "running": {
+    "font": "DengXian",
+    "size": 8,
+    "color": "#8a9099",
+    "header_left": "{document.title}",
+    "header_right": "{section.title}",
+    "footer_left": "{document.confidentiality}",
+    "footer_center": "{page_label}",
+    "footer_right": "{document.version}",
+    "rule": true
+  },
+  "page_labels": [
+    {
+      "role": "frontmatter",
+      "style": "r"
+    },
+    {
+      "role": "chapter",
+      "style": "D",
+      "start": 1
+    }
+  ],
+  "toc": {
+    "depth": 2,
+    "leader": true
+  },
+  "outline": {
+    "depth": 3,
+    "exclude_roles": [
+      "cover",
+      "colophon"
+    ]
+  },
+  "figures": {
+    "caption": "below",
+    "min_dpi": 150
+  },
+  "cover": {
+    "background": "",
+    "ink": "",
+    "pad_x": 24,
+    "pad_y": 40
+  }
+}

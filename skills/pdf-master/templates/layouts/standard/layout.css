@@ -1,0 +1,5 @@
+/* standard layout — single column, generous top margin for the running header. */
+
+.section-body { max-width: none; }
+.section[data-role="chapter"] .section-header { margin-top: 0; }
+.section[data-role="fullbleed"] .fullbleed-body figure.figure { margin: 0; }

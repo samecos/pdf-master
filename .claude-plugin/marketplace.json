@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "pdf-master",
+  "owner": {
+    "name": "pdf-master contributors"
+  },
+  "metadata": {
+    "description": "PDF Master skill — an agent-driven workflow that produces real, verified PDFs with an editable project behind them",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "pdf-master",
+      "source": "./skills",
+      "description": "Produce long-form PDFs (reports, whitepapers, proposals, manuals) with real text, bookmarks, a table of contents and page numbers; edit existing PDFs without rebuilding them; build reusable style, layout, brand and deck workspaces. From the installed plugin root run `python3 -m pip install -r \"pdf-master/requirements.txt\"`; a Chromium-family browser is also required.",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "pdf",
+        "report",
+        "whitepaper",
+        "proposal",
+        "document",
+        "typesetting",
+        "ai",
+        "agent",
+        "skill"
+      ]
+    }
+  ]
+}

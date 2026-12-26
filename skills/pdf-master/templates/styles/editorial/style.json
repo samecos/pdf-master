@@ -1,0 +1,74 @@
+{
+  "schema": "pdf-master-style/1",
+  "id": "editorial",
+  "name": "杂志长篇特稿",
+  "summary": "杂志式的长篇特稿：衬线大标题与章首首字下沉、宽松行距、大号引文、发丝分隔线、克制的暖红强调色，封面为深色底上的非对称大标题。适合品牌故事、深度报道与人物特稿。",
+  "version": "1.0.0",
+  "tags": [
+    "editorial",
+    "magazine",
+    "longform",
+    "zh"
+  ],
+  "best_for": [
+    "品牌故事",
+    "深度报道",
+    "人物特稿",
+    "年度回顾"
+  ],
+  "avoid": [
+    "数据密集的工程手册（考虑 technical-deepdive）",
+    "需要严格对齐的管理层备忘（考虑 consulting-decision）"
+  ],
+  "tokens": {
+    "typography": {
+      "body": {
+        "family": "\"Palatino Linotype\", \"Book Antiqua\", Georgia, \"Source Han Serif SC\", \"Noto Serif CJK SC\", SimSun, \"STSong\", serif",
+        "size": 11,
+        "line_height": 1.85,
+        "align": "justify"
+      },
+      "heading": {
+        "family": "\"Palatino Linotype\", \"Book Antiqua\", Georgia, \"Source Han Serif SC\", \"Noto Serif CJK SC\", SimSun, \"STSong\", serif",
+        "weight": 700
+      },
+      "scale": {
+        "h1": 30,
+        "h2": 17,
+        "h3": 13.5,
+        "h4": 11.5,
+        "small": 9,
+        "caption": 8.5,
+        "kicker": 8.5,
+        "lead": 13,
+        "cover": 44
+      }
+    },
+    "color": {
+      "ink": "#211a16",
+      "ink_muted": "#6a5f56",
+      "accent": "#a43e24",
+      "accent_2": "#2f6157",
+      "surface": "#fbf8f3",
+      "surface_alt": "#f1ebe0",
+      "rule": "#d8cfc2",
+      "link": "#a43e24",
+      "on_accent": "#ffffff",
+      "warn": "#7d5300",
+      "risk": "#9e2c22",
+      "ok": "#2c6a4a"
+    },
+    "spacing": {
+      "unit": 4.5,
+      "paragraph": 4,
+      "block": 8,
+      "section": 14
+    },
+    "cover": {
+      "background": "#231c18",
+      "ink": "#f8f2e9",
+      "pad_x": 26,
+      "pad_y": 44
+    }
+  }
+}

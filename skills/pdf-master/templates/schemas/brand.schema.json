@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pdf-master brand workspace",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "name",
+    "summary"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pdf-master-brand/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,40}$"
+    },
+    "name": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tokens": {
+      "type": "object",
+      "description": "Identity tokens: color roles and typography families/sizes."
+    },
+    "running": {
+      "type": "object",
+      "description": "Running chrome defaults such as the legal or confidentiality line."
+    },
+    "assets": {
+      "type": "object",
+      "description": "Named files under assets/, for example logo.",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "legal": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

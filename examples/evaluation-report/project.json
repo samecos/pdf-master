@@ -1,0 +1,37 @@
+{
+  "schema": "pdf-master-project/1",
+  "name": "demo",
+  "slug": "demo",
+  "created": "2026-12-26T15:09:51+08:00",
+  "mode": "quick",
+  "page": {
+    "format": "A4"
+  },
+  "document": {
+    "title": "文档生成系统评估报告",
+    "subtitle": "",
+    "author": "pdf-master 评估组",
+    "date": "2026-12-26",
+    "version": "v1.0",
+    "confidentiality": "内部资料",
+    "language": "zh-CN",
+    "subject": "",
+    "keywords": []
+  },
+  "templates": {
+    "style": {
+      "root": "D:/pdf-master/skills/pdf-master/templates/styles/standard",
+      "id": "standard",
+      "name": "标准商务报告",
+      "version": "1.0.0"
+    },
+    "layout": null,
+    "brand": null,
+    "deck": null
+  },
+  "confirmation": {
+    "surface": "none",
+    "stage1": null,
+    "stage2": null
+  }
+}

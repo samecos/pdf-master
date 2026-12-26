@@ -1,0 +1,65 @@
+{
+  "schema": "pdf-master-brand/1",
+  "id": "verdant",
+  "name": "Verdant Advisory（示例品牌）",
+  "summary": "虚构的可持续发展咨询公司示例品牌：森林绿主色配暖赭石辅助色，衬线字体体系，叶片标记加字标。",
+  "version": "1.0.0",
+  "tags": [
+    "sample",
+    "consulting",
+    "serif"
+  ],
+  "tokens": {
+    "color": {
+      "ink": "#1f2a22",
+      "ink_muted": "#556257",
+      "accent": "#1f5538",
+      "accent_2": "#8f600d",
+      "surface": "#ffffff",
+      "surface_alt": "#f7f3ea",
+      "rule": "#ddd5c4",
+      "link": "#1f5538",
+      "on_accent": "#ffffff",
+      "warn": "#8a5200",
+      "risk": "#a8322a",
+      "ok": "#1d6a41"
+    },
+    "typography": {
+      "body": {
+        "family": "Georgia, \"Source Han Serif SC\", \"Noto Serif CJK SC\", \"Songti SC\", SimSun, serif",
+        "size": 10.5,
+        "line_height": 1.78,
+        "align": "justify"
+      },
+      "heading": {
+        "family": "Georgia, \"Source Han Serif SC\", \"Noto Serif CJK SC\", \"Songti SC\", SimSun, serif",
+        "weight": 700
+      },
+      "mono": {
+        "family": "Consolas, \"Courier New\", monospace",
+        "size": 9
+      },
+      "scale": {
+        "h1": 24.5,
+        "h2": 16,
+        "h3": 13,
+        "h4": 11.5,
+        "small": 9,
+        "caption": 8.5,
+        "kicker": 8.5,
+        "lead": 12,
+        "cover": 34
+      }
+    }
+  },
+  "running": {
+    "font": "Microsoft YaHei",
+    "size": 8,
+    "color": "#556257",
+    "footer_left": "© Verdant Advisory · {document.confidentiality}"
+  },
+  "assets": {
+    "logo": "assets/logo.svg"
+  },
+  "legal": "© 2026 Verdant Advisory. 保留所有权利。"
+}

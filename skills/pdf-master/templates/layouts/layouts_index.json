@@ -1,0 +1,17 @@
+{
+  "schema": "pdf-master-template-index/1",
+  "kind": "layout",
+  "entries": [
+    {
+      "id": "standard",
+      "name": "标准 A4 单栏",
+      "summary": "A4 纵向、22/18/20/18 mm 页边距、单栏正文；封面出血、章节页、目录页、附录与版权页各有一个外壳。",
+      "root": "layouts/standard",
+      "version": "1.0.0",
+      "tags": [
+        "a4",
+        "single-column"
+      ]
+    }
+  ]
+}

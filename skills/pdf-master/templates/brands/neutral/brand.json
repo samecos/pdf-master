@@ -1,0 +1,13 @@
+{
+  "schema": "pdf-master-brand/1",
+  "id": "neutral",
+  "name": "中性品牌（无标识）",
+  "summary": "不施加任何身份约束的占位品牌：不改颜色、不放标识、不写法律声明。用于演示与无品牌文档。",
+  "version": "1.0.0",
+  "tags": [
+    "placeholder"
+  ],
+  "tokens": "",
+  "assets": "",
+  "legal": ""
+}

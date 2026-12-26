@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pdf-master template index",
+  "type": "object",
+  "required": [
+    "schema",
+    "kind",
+    "entries"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pdf-master-template-index/1"
+    },
+    "kind": {
+      "enum": [
+        "style",
+        "layout",
+        "brand",
+        "deck"
+      ]
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "root"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string",
+            "description": "Path relative to the directory that owns the index's kind folder."
+          },
+          "version": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

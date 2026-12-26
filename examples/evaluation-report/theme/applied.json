@@ -1,0 +1,48 @@
+{
+  "schema": "pdf-master-applied/1",
+  "layers": {
+    "style": {
+      "root": "D:/pdf-master/skills/pdf-master/templates/styles/standard",
+      "id": "standard",
+      "name": "标准商务报告",
+      "version": "1.0.0",
+      "tokens": {
+        "typography.body.family": "\"Times New Roman\", \"Source Han Serif SC\", \"Noto Serif CJK SC\", \"Songti SC\", SimSun, \"STSong\", serif",
+        "typography.body.size": 10.5,
+        "typography.body.line_height": 1.75,
+        "typography.body.align": "justify",
+        "typography.heading.family": "\"Segoe UI\", \"Source Han Sans SC\", \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", \"Hiragino Sans GB\", sans-serif",
+        "typography.heading.weight": 700,
+        "typography.scale.h1": 24,
+        "typography.scale.h2": 16,
+        "typography.scale.h3": 12.5,
+        "typography.scale.h4": 11,
+        "typography.scale.small": 9,
+        "typography.scale.caption": 8.5,
+        "typography.scale.kicker": 8.5,
+        "typography.scale.lead": 12,
+        "typography.scale.cover": 34,
+        "color.ink": "#1c1e21",
+        "color.ink_muted": "#5b6169",
+        "color.accent": "#1456c8",
+        "color.accent_2": "#0b6e55",
+        "color.surface": "#ffffff",
+        "color.surface_alt": "#f4f6f9",
+        "color.rule": "#d5d9df",
+        "color.link": "#1456c8",
+        "color.on_accent": "#ffffff",
+        "color.warn": "#8a5a00",
+        "color.risk": "#c0392b",
+        "color.ok": "#0b6e55",
+        "spacing.unit": 4,
+        "spacing.paragraph": 4,
+        "spacing.block": 7,
+        "spacing.section": 12
+      },
+      "installed": [
+        "theme/style.css"
+      ],
+      "applied": "2026-12-26T15:40:56+08:00"
+    }
+  }
+}

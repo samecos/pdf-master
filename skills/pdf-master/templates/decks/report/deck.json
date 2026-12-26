@@ -1,0 +1,68 @@
+{
+  "schema": "pdf-master-deck/1",
+  "id": "report",
+  "name": "评估报告",
+  "summary": "封面、目录、执行摘要、若干章节、附录与版权页；章节用中文序号，前置部分用罗马页码。",
+  "version": "1.0.0",
+  "kind": "report",
+  "tags": [
+    "report",
+    "zh"
+  ],
+  "tokens": {
+    "numbering": {
+      "chapter": "chinese",
+      "figure": "decimal",
+      "table": "decimal"
+    },
+    "toc": {
+      "depth": 2,
+      "leader": true
+    },
+    "outline": {
+      "depth": 3,
+      "exclude_roles": [
+        "cover",
+        "colophon"
+      ]
+    }
+  },
+  "sections": [
+    {
+      "file": "00-cover.md",
+      "role": "cover",
+      "title": "封面",
+      "note": "标题、副标题、作者、日期、版本"
+    },
+    {
+      "file": "01-toc.md",
+      "role": "toc",
+      "title": "目录",
+      "note": "由构建自动生成"
+    },
+    {
+      "file": "02-executive-summary.md",
+      "role": "frontmatter",
+      "title": "执行摘要",
+      "note": "结论先行：三分钟可读完"
+    },
+    {
+      "file": "10-chapter.md",
+      "role": "chapter",
+      "title": "章节（按需拆分为 10-、20-…）",
+      "note": "每章一个论点，章内用二级标题分节"
+    },
+    {
+      "file": "90-appendix.md",
+      "role": "appendix",
+      "title": "附录",
+      "note": "口径、清单、原始数据"
+    },
+    {
+      "file": "99-colophon.md",
+      "role": "colophon",
+      "title": "版权与版本",
+      "note": "版本、生成方式、声明"
+    }
+  ]
+}

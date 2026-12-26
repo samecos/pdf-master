@@ -1,0 +1,66 @@
+{
+  "schema": "pdf-master-style/1",
+  "id": "standard",
+  "name": "标准商务报告",
+  "summary": "克制的中文长文报告：宋体正文、微软雅黑标题、蓝色强调、细分隔线。适合评估报告、方案与白皮书。",
+  "version": "1.0.0",
+  "tags": [
+    "report",
+    "corporate",
+    "zh"
+  ],
+  "best_for": [
+    "评估报告",
+    "项目方案",
+    "白皮书"
+  ],
+  "avoid": [
+    "有明确品牌规范的手册（应叠加 brand）",
+    "需要强烈视觉叙事的出版物（考虑 editorial）"
+  ],
+  "tokens": {
+    "typography": {
+      "body": {
+        "family": "\"Times New Roman\", \"Source Han Serif SC\", \"Noto Serif CJK SC\", \"Songti SC\", SimSun, \"STSong\", serif",
+        "size": 10.5,
+        "line_height": 1.75,
+        "align": "justify"
+      },
+      "heading": {
+        "family": "\"Segoe UI\", \"Source Han Sans SC\", \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", \"Hiragino Sans GB\", sans-serif",
+        "weight": 700
+      },
+      "scale": {
+        "h1": 24,
+        "h2": 16,
+        "h3": 12.5,
+        "h4": 11,
+        "small": 9,
+        "caption": 8.5,
+        "kicker": 8.5,
+        "lead": 12,
+        "cover": 34
+      }
+    },
+    "color": {
+      "ink": "#1c1e21",
+      "ink_muted": "#5b6169",
+      "accent": "#1456c8",
+      "accent_2": "#0b6e55",
+      "surface": "#ffffff",
+      "surface_alt": "#f4f6f9",
+      "rule": "#d5d9df",
+      "link": "#1456c8",
+      "on_accent": "#ffffff",
+      "warn": "#8a5a00",
+      "risk": "#c0392b",
+      "ok": "#0b6e55"
+    },
+    "spacing": {
+      "unit": 4,
+      "paragraph": 4,
+      "block": 7,
+      "section": 12
+    }
+  }
+}

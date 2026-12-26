@@ -1,0 +1,40 @@
+{
+  "schema": "pdf-master-template-index/1",
+  "kind": "brand",
+  "entries": [
+    {
+      "id": "neutral",
+      "name": "中性品牌（无标识）",
+      "summary": "不施加任何身份约束的占位品牌：不改颜色、不放标识、不写法律声明。用于演示与无品牌文档。",
+      "root": "brands/neutral",
+      "version": "1.0.0",
+      "tags": [
+        "placeholder"
+      ]
+    },
+    {
+      "id": "northwind",
+      "name": "Northwind Labs（示例品牌）",
+      "summary": "虚构的 B2B 软件公司示例品牌：深海军蓝主色配青绿辅助色，无衬线字体体系，几何标记加字标。",
+      "root": "brands/northwind",
+      "version": "1.0.0",
+      "tags": [
+        "sample",
+        "software",
+        "sans"
+      ]
+    },
+    {
+      "id": "verdant",
+      "name": "Verdant Advisory（示例品牌）",
+      "summary": "虚构的可持续发展咨询公司示例品牌：森林绿主色配暖赭石辅助色，衬线字体体系，叶片标记加字标。",
+      "root": "brands/verdant",
+      "version": "1.0.0",
+      "tags": [
+        "sample",
+        "consulting",
+        "serif"
+      ]
+    }
+  ]
+}

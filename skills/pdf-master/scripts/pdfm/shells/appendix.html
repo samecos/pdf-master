@@ -1,0 +1,7 @@
+<header class="section-header">
+  {% if number %}<p class="section-number">{{ number|e }}</p>{% endif %}
+  {% if kicker %}<p class="section-kicker">{{ kicker|e }}</p>{% endif %}
+  <h1 class="section-title" id="{{ id }}">{{ title|e }}</h1>
+  {% if subtitle %}<p class="section-subtitle">{{ subtitle|e }}</p>{% endif %}
+</header>
+<div class="section-body">{{ body }}</div>

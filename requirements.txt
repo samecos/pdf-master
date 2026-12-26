@@ -1,0 +1,12 @@
+# pdf-master dependencies
+#
+# Install from the repository root:
+#   pip install -r requirements.txt
+# or from anywhere:
+#   pip install -r skills/pdf-master/requirements.txt
+#
+# A Chromium-family browser is also required for rendering. pdf-master resolves, in
+# order: $PDF_MASTER_CHROMIUM, Playwright's bundled Chromium, installed Chrome,
+# installed Edge, any Chromium in the Playwright cache.
+
+-r skills/pdf-master/requirements.txt

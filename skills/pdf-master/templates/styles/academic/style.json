@@ -1,0 +1,74 @@
+{
+  "schema": "pdf-master-style/1",
+  "id": "academic",
+  "name": "学术论文",
+  "summary": "中文学术论文版式：宋体正文与约 1.5 倍行距、宋体加粗标题、居中章节题头、楷体引文、三线表与图下小字图注，克制的黑灰配色。适合研究论文、文献综述与技术报告。",
+  "version": "1.0.0",
+  "tags": [
+    "academic",
+    "paper",
+    "scholarly",
+    "zh"
+  ],
+  "best_for": [
+    "研究论文",
+    "文献综述",
+    "技术报告",
+    "学位论文节选"
+  ],
+  "avoid": [
+    "需要大字与强视觉冲击的营销材料（考虑 swiss-minimal）",
+    "结论先行的管理层备忘（考虑 consulting-decision）"
+  ],
+  "tokens": {
+    "typography": {
+      "body": {
+        "family": "\"Times New Roman\", \"Source Han Serif SC\", \"Noto Serif CJK SC\", SimSun, \"STSong\", \"Songti SC\", serif",
+        "size": 10.5,
+        "line_height": 1.62,
+        "align": "justify"
+      },
+      "heading": {
+        "family": "\"Times New Roman\", SimSun, \"STSong\", \"Source Han Serif SC\", \"Noto Serif CJK SC\", \"Songti SC\", serif",
+        "weight": 700
+      },
+      "scale": {
+        "h1": 20,
+        "h2": 14.5,
+        "h3": 12,
+        "h4": 10.5,
+        "small": 9,
+        "caption": 8.5,
+        "kicker": 8.5,
+        "lead": 12,
+        "cover": 28
+      }
+    },
+    "color": {
+      "ink": "#1b1b1b",
+      "ink_muted": "#555555",
+      "accent": "#2e2e2e",
+      "accent_2": "#6e2f2a",
+      "surface": "#ffffff",
+      "surface_alt": "#f4f4f1",
+      "rule": "#c9c9c4",
+      "link": "#1f3f6e",
+      "on_accent": "#ffffff",
+      "warn": "#775000",
+      "risk": "#9c2a24",
+      "ok": "#2c6347"
+    },
+    "spacing": {
+      "unit": 4,
+      "paragraph": 3.5,
+      "block": 6,
+      "section": 10
+    },
+    "cover": {
+      "background": "#ffffff",
+      "ink": "#1b1b1b",
+      "pad_x": 30,
+      "pad_y": 52
+    }
+  }
+}

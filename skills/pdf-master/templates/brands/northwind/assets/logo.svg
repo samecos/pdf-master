@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 64" width="320" height="64" role="img" aria-label="Northwind Labs 标志">
+  <rect x="4" y="8" width="48" height="48" rx="10" fill="#123e73"/>
+  <rect x="16" y="18" width="5.5" height="28" fill="#ffffff"/>
+  <rect x="34.5" y="18" width="5.5" height="28" fill="#ffffff"/>
+  <polygon points="16,18 22,18 40,46 34,46" fill="#ffffff"/>
+  <text x="64" y="40" font-family="'Segoe UI', Arial, Helvetica, sans-serif" font-size="24" font-weight="700" letter-spacing="3" fill="#123e73">NORTHWIND<tspan font-size="15" font-weight="600" fill="#0b6b66"> LABS</tspan></text>
+  <rect x="64" y="49" width="38" height="3.5" rx="1.75" fill="#0b6b66"/>
+</svg>

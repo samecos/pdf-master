@@ -1,0 +1,539 @@
+# -*- coding: utf-8 -*-
+"""Document builder.
+
+Turns ``content/`` plus ``theme/`` into the project-canonical paged HTML
+(``build/document.html``) and a manifest that records every structural fact
+the renderer, the checker and the human need: sections, headings, table-of-
+contents entries, assets, links and content-contract issues.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import mimetypes
+import posixpath
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from html import escape
+from pathlib import Path
+from typing import Any
+
+import lxml.html
+from jinja2 import Environment, StrictUndefined
+
+from . import frontmatter, markdown, pagemap, theme as theme_module, tokens as tokens_module, vocabulary
+from .errors import fail
+from .paths import posix
+from .project import Project
+
+MANIFEST_SCHEMA = "pdf-master-manifest/1"
+CONTENT_SUFFIXES = (".md", ".html")
+PREFIX_RE = re.compile(r"^(\d{1,4})(?=[-_.\s]|$)")
+ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
+TOC_PLACEHOLDER_RE = re.compile(r'<nav[^>]*data-pdfm-toc="1"[^>]*></nav>')
+CAPTION_RE = re.compile(r"^(图|表|Figure|Fig\.|Table)\s*(\d+)", re.I)
+TODO_RE = re.compile(r"<!--\s*pdfm:todo\b(.*?)-->", re.S | re.I)
+SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+WINDOWS_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
+CN_DIGITS = "零一二三四五六七八九"
+
+
+@dataclass
+class Section:
+    """One authored content file and its resolved structure."""
+
+    index: int
+    file: str
+    id: str
+    role: str
+    title: str
+    subtitle: str = ""
+    kicker: str = ""
+    number: str = ""
+    toc: bool = True
+    toc_level: int = 2
+    break_: str = "page"
+    chrome: str = "default"
+    label: str = "inherit"
+    variant: str = "default"
+    body: str = ""
+    headings: list[dict[str, Any]] = field(default_factory=list)
+    chars: int = 0
+    figures: int = 0
+    tables: int = 0
+    images: list[str] = field(default_factory=list)
+    external_links: list[str] = field(default_factory=list)
+    internal_links: list[str] = field(default_factory=list)
+
+    def record(self) -> dict[str, Any]:
+        return {
+            "index": self.index,
+            "file": self.file,
+            "id": self.id,
+            "role": self.role,
+            "title": self.title,
+            "subtitle": self.subtitle,
+            "kicker": self.kicker,
+            "number": self.number,
+            "toc": self.toc,
+            "toc_level": self.toc_level,
+            "break": self.break_,
+            "chrome": self.chrome,
+            "label": self.label,
+            "variant": self.variant,
+            "chars": self.chars,
+            "figures": self.figures,
+            "tables": self.tables,
+            "images": self.images,
+            "external_links": self.external_links,
+            "internal_links": self.internal_links,
+            "headings": len(self.headings),
+        }
+
+
+class _Slots(dict):
+    """A mapping whose missing keys read as empty strings inside shells."""
+
+    def __missing__(self, key: str) -> str:
+        return ""
+
+
+def _env() -> Environment:
+    return Environment(undefined=StrictUndefined, autoescape=False, trim_blocks=True, lstrip_blocks=True)
+
+
+def discover(content_dir: Path) -> list[Path]:
+    """Return authored section files in filename order."""
+    if not content_dir.is_dir():
+        return []
+    return sorted(
+        (p for p in content_dir.iterdir()
+         if p.is_file() and not p.name.startswith("_") and p.suffix.lower() in CONTENT_SUFFIXES),
+        key=lambda p: p.name,
+    )
+
+
+def chinese_number(number: int) -> str:
+    """Return 1..99 as Chinese numerals; larger values fall back to digits."""
+    if number < 1 or number > 99:
+        return str(number)
+    if number < 10:
+        return CN_DIGITS[number]
+    tens, ones = divmod(number, 10)
+    prefix = "" if tens == 1 else CN_DIGITS[tens]
+    return f"{prefix}十{CN_DIGITS[ones] if ones else ''}"
+
+
+def chapter_number(index: int, style: str) -> str:
+    """Return the chapter label for a 1-based chapter index."""
+    if style == "chinese":
+        return f"第{chinese_number(index)}章"
+    if style == "decimal":
+        return str(index)
+    if style == "roman":
+        return pagemap.roman(index, upper=True)
+    return ""
+
+
+def _section_id(path: Path, index: int, explicit: str | None, seen: set[str]) -> str:
+    if explicit:
+        sid = explicit
+    else:
+        match = PREFIX_RE.match(path.stem)
+        sid = f"sec-{int(match.group(1)):02d}" if match else f"sec-{index:02d}"
+    if not ID_RE.match(sid):
+        fail("section_id_invalid", f"{path.name}: section id '{sid}' must match {ID_RE.pattern}.")
+    if sid in seen:
+        fail("duplicate_section_id", f"{path.name}: section id '{sid}' is already used.",
+             hint="Give each file a unique numeric prefix or set an explicit 'id:'.")
+    seen.add(sid)
+    return sid
+
+
+def _visible_text(html: str) -> str:
+    container = markdown.parse_fragment(html)
+    return re.sub(r"\s+", " ", "".join(container.itertext())).strip()
+
+
+def _is_local_reference(value: str) -> bool:
+    if not value or value.startswith("#") or value.startswith("/") or value.startswith("//"):
+        return False
+    if SCHEME_RE.match(value) or WINDOWS_ABS_RE.match(value):
+        return False
+    return True
+
+
+def _rewrite_paths(html: str, source: str = "<content>", allow_parent: bool = False) -> str:
+    """Make project-relative references resolve from ``build/``.
+
+    Authored content may not use ``..``, absolute paths or ``file:`` URLs: every
+    reference must stay inside the project. ``allow_parent`` is used for shell
+    output, which already contains rewritten body references.
+    """
+    container = markdown.parse_fragment(html)
+    for element in container.iter("img", "a"):
+        attr = "src" if element.tag == "img" else "href"
+        value = (element.get(attr) or "").strip()
+        if not value or value.startswith("#") or value.startswith("data:"):
+            continue
+        if value.startswith(("/", "\\")) or WINDOWS_ABS_RE.match(value) or value.lower().startswith("file:"):
+            fail("asset_outside_project", f"{source}: reference '{value}' points outside the project.",
+                 hint="Use a project-relative path such as assets/<file>.")
+        if not _is_local_reference(value):
+            continue
+        if value.startswith("../"):
+            if allow_parent:
+                continue
+            fail("asset_outside_project", f"{source}: reference '{value}' leaves the project root.",
+                 hint="Use a project-relative path such as assets/<file>.")
+        normalized = posixpath.normpath(value.replace("\\", "/"))
+        if normalized == ".." or normalized.startswith("../"):
+            fail("asset_outside_project", f"{source}: reference '{value}' resolves outside the project root.",
+                 hint="Use a project-relative path such as assets/<file>.")
+        element.set(attr, f"../{normalized}")
+    return markdown.serialize(container)
+
+
+def _number_captions(html: str, prefix_figure: str, prefix_table: str, figure_no: int, table_no: int) -> tuple[str, int, int]:
+    """Prefix unnumbered captions with running figure/table numbers."""
+    container = markdown.parse_fragment(html)
+    for figure in container.iter("figure"):
+        caption = figure.find("figcaption")
+        if caption is None:
+            continue
+        text = (caption.text or "").strip()
+        manual = CAPTION_RE.match(text)
+        if manual:
+            figure_no = max(figure_no, int(manual.group(2)))
+        elif text:
+            figure_no += 1
+            caption.text = f"{prefix_figure} {figure_no}　{text}"
+    for table in container.iter("table"):
+        caption = table.find("caption")
+        if caption is None:
+            continue
+        text = (caption.text or "").strip()
+        manual = CAPTION_RE.match(text)
+        if manual:
+            table_no = max(table_no, int(manual.group(2)))
+        elif text:
+            table_no += 1
+            caption.text = f"{prefix_table} {table_no}　{text}"
+    return markdown.serialize(container), figure_no, table_no
+
+
+def _render_html_section(body: str, section_id: str, source: str) -> markdown.RenderResult:
+    container = markdown.parse_fragment(body)
+    result = markdown.RenderResult(html="")
+    for image in container.iter("img"):
+        result.images.append(image.get("src") or "")
+    for anchor in container.iter("a"):
+        href = (anchor.get("href") or "").strip()
+        if href.startswith("#"):
+            result.internal_links.append(href[1:])
+        elif SCHEME_RE.match(href):
+            result.external_links.append(href)
+    result.html = markdown.serialize(container)
+    return result
+
+
+def _parse_sections(project: Project, tokens: dict[str, Any]) -> tuple[list[Section], list[dict[str, Any]]]:
+    files = discover(project.content)
+    if not files:
+        fail("no_content", f"No .md or .html section files in {project.content}.",
+             hint="Author at least one section file, for example content/00-cover.md.")
+    language = str(project.document.get("language") or "zh-CN").lower()
+    prefix_figure, prefix_table = ("图", "表") if language.startswith("zh") else ("Figure", "Table")
+    sections: list[Section] = []
+    issues: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    chapter_index = appendix_index = figure_no = table_no = 0
+
+    for index, path in enumerate(files, start=1):
+        rel = project.rel(path)
+        text = path.read_text(encoding="utf-8-sig")
+        meta, body = frontmatter.parse(text, rel)
+        role = str(meta.get("role", "chapter"))
+        defaults = frontmatter.defaults(role)
+        sid = _section_id(path, index, meta.get("id"), seen)
+        for marker in TODO_RE.findall(text):
+            issues.append(vocabulary.issue(
+                "todo_marker_left",
+                f"Template instruction left in the document: {marker.strip()[:80]}",
+                hint="Replace the skeleton placeholder with real content, then delete the marker.",
+                section=sid,
+            ))
+
+        if path.suffix.lower() == ".md":
+            title_from_body, body = markdown.extract_leading_title(body)
+            title = str(meta.get("title") or title_from_body or "").strip()
+            if not title:
+                fail("section_title_missing", f"{rel}: the section has no title.",
+                     hint="Add frontmatter 'title:' or a first '# Title' line.")
+            rendered = markdown.render(
+                body, sid,
+                include=lambda ref, _rel=rel: markdown.read_partial(project.content, ref, _rel),
+                source=rel,
+            )
+        else:
+            title = str(meta.get("title") or "").strip()
+            if not title:
+                fail("section_title_missing", f"{rel}: an .html section requires frontmatter 'title:'.")
+            rendered = _render_html_section(body, sid, rel)
+
+        if role == "chapter":
+            chapter_index += 1
+            auto_number = chapter_number(chapter_index, tokens["numbering"]["chapter"])
+        elif role == "appendix":
+            appendix_index += 1
+            auto_number = f"附录 {chr(64 + appendix_index)}" if language.startswith("zh") else f"Appendix {chr(64 + appendix_index)}"
+        else:
+            auto_number = ""
+        spec = meta.get("number")
+        if spec is None or str(spec).lower() == "auto":
+            number = auto_number
+        elif spec is False or str(spec).lower() in ("none", "false", "no"):
+            number = ""
+        else:
+            number = str(spec)
+
+        body_html, figure_no, table_no = _number_captions(
+            rendered.html, prefix_figure, prefix_table, figure_no, table_no
+        )
+        issues.extend(vocabulary.validate_html(body_html, section=sid))
+        body_html = _rewrite_paths(body_html, rel)
+        container = markdown.parse_fragment(body_html)
+
+        sections.append(Section(
+            index=index,
+            file=rel,
+            id=sid,
+            role=role,
+            title=title,
+            subtitle=str(meta.get("subtitle") or ""),
+            kicker=str(meta.get("kicker") or ""),
+            number=number,
+            toc=bool(meta.get("toc", defaults["toc"])),
+            toc_level=int(meta.get("toc_level", tokens["toc"]["depth"])),
+            break_=str(meta.get("break", defaults["break"])),
+            chrome=str(meta.get("chrome", defaults["chrome"])),
+            label=str(meta.get("label", defaults["label"])),
+            variant=str(meta.get("variant", defaults["variant"])),
+            body=body_html,
+            headings=rendered.headings,
+            chars=len(re.sub(r"\s+", "", _visible_text(body_html))),
+            figures=len(container.findall(".//figure")),
+            tables=len(container.findall(".//table")),
+            images=rendered.images,
+            external_links=rendered.external_links,
+            internal_links=rendered.internal_links,
+        ))
+    return sections, issues
+
+
+def _headings(sections: list[Section]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for section in sections:
+        rows.append({
+            "id": section.id,
+            "level": 1,
+            "text": section.title,
+            "title": pagemap.heading_title(section.record()),
+            "section": section.id,
+            "role": section.role,
+        })
+        for heading in section.headings:
+            rows.append({
+                "id": heading["id"],
+                "level": heading["level"],
+                "text": heading["text"],
+                "title": heading["text"],
+                "section": section.id,
+                "role": section.role,
+            })
+    return rows
+
+
+def _toc_entries(sections: list[Section]) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for section in sections:
+        if not section.toc:
+            continue
+        entries.append({"id": section.id, "level": 1, "title": section.title,
+                        "number": section.number, "section": section.id})
+        for heading in section.headings:
+            if heading["level"] <= section.toc_level:
+                entries.append({"id": heading["id"], "level": heading["level"], "title": heading["text"],
+                                "number": "", "section": section.id})
+    return entries
+
+
+def _toc_html(entries: list[dict[str, Any]], labels: dict[str, str], tokens: dict[str, Any]) -> str:
+    leader = bool(tokens["toc"].get("leader", True))
+    leader_span = '<span class="toc-leader"></span>' if leader else ""
+    items: list[str] = []
+    for entry in entries:
+        number = f'<span class="toc-number">{escape(entry["number"])}</span>' if entry["number"] else ""
+        page = escape(labels.get(entry["id"], ""))
+        items.append(
+            f'<li class="toc-item toc-level-{entry["level"]}"><a href="#{entry["id"]}">{number}'
+            f'<span class="toc-title">{escape(entry["title"])}</span>'
+            f'{leader_span}<span class="toc-page">{page}</span></a></li>'
+        )
+    return f'<nav class="toc" data-pdfm-toc="1"><ol class="toc-list">{"".join(items)}</ol></nav>'
+
+
+def _ensure_title(html: str, section: Section, shell: Path) -> str:
+    container = markdown.parse_fragment(html)
+    titles = list(container.iter("h1"))
+    if len(titles) != 1:
+        fail("shell_invalid", f"{shell.name}: a section shell must render exactly one <h1>, found {len(titles)}.",
+             hint="Fix the layout shell or the built-in shell for this role.")
+    titles[0].set("id", section.id)
+    titles[0].set("data-pdfm-heading", "1")
+    return markdown.serialize(container)
+
+
+def _inline_assets(html: str, project: Project) -> str:
+    """Embed local images as data URIs for a standalone HTML file."""
+    root = lxml.html.fromstring(html)
+    for image in root.iter("img"):
+        src = (image.get("src") or "").strip()
+        if not src.startswith("../"):
+            continue
+        target = (project.build / src).resolve()
+        if not target.is_file():
+            continue
+        mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        payload = base64.b64encode(target.read_bytes()).decode("ascii")
+        image.set("src", f"data:{mime};base64,{payload}")
+    return lxml.html.tostring(root, encoding="unicode", doctype="<!doctype html>")
+
+
+def build(
+    project: Project,
+    page_map: dict[str, int] | None = None,
+    page_count: int | None = None,
+    standalone: bool = False,
+    probe: bool = False,
+) -> dict[str, Any]:
+    """Build ``build/document.html`` and ``build/manifest.json``.
+
+    With ``probe=True`` the builder also writes ``build/document.map.html``:
+    the same document plus a trailing probe section whose links point at every
+    heading. Rendering that variant yields named destinations for every heading,
+    which is how the render pipeline resolves the page map.
+    """
+    tokens = tokens_module.load(project.theme)
+    sections, issues = _parse_sections(project, tokens)
+    headings = _headings(sections)
+    toc_entries = _toc_entries(sections)
+
+    labels_by_id: dict[str, str] = {}
+    if page_map:
+        count = page_count or max(page_map.values())
+        labels = pagemap.page_labels([s.record() for s in sections], tokens, page_map, count)
+        for heading in headings:
+            page = page_map.get(heading["id"])
+            labels_by_id[heading["id"]] = labels[page - 1] if page and page <= len(labels) else ""
+    toc_html = _toc_html(toc_entries, labels_by_id, tokens)
+
+    env = _env()
+    document = dict(project.document)
+    meta_line = " · ".join(str(document.get(key) or "").strip() for key in ("author", "date", "version")
+                           if str(document.get(key) or "").strip())
+    assets = dict(project.data.get("assets") or {})
+    rendered: list[str] = []
+    for section in sections:
+        body = section.body
+        if TOC_PLACEHOLDER_RE.search(body):
+            body = TOC_PLACEHOLDER_RE.sub(lambda _m: toc_html, body)
+        shell = theme_module.shell_path(project.theme, section.role)
+        try:
+            template = env.from_string(shell.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001 - Jinja syntax errors
+            fail("shell_invalid", f"{shell}: template error: {exc}")
+        html = template.render(
+            id=section.id, role=section.role, title=section.title, subtitle=section.subtitle,
+            kicker=section.kicker, number=section.number, body=body, toc=toc_html,
+            document=_Slots(document), meta_line=meta_line, assets=_Slots(assets), meta=_Slots(),
+        )
+        html = _rewrite_paths(_ensure_title(html, section, shell), shell.name, allow_parent=True)
+        rendered.append(
+            f'<section class="section section--{section.role}" data-pdfm-section="{section.index}" '
+            f'data-role="{section.role}" data-chrome="{section.chrome}" data-variant="{section.variant}" '
+            f'data-break="{section.break_}">{html}</section>'
+        )
+
+    css_parts = [f"/* page */\n{tokens_module.page_css(tokens)}",
+                 f"/* tokens */\n{tokens_module.css_variables(tokens)}"]
+    css_parts.extend(f"/* layer: {name} */\n{text}" for name, text in theme_module.css_layers(project.theme))
+    style = "\n".join(css_parts)
+    title = str(document.get("title") or project.name)
+    language = str(document.get("language") or "zh-CN")
+    html = (
+        "<!doctype html>\n"
+        f'<html lang="{escape(language)}">\n<head>\n<meta charset="utf-8">\n'
+        f"<title>{escape(title)}</title>\n<style>\n{style}\n</style>\n</head>\n<body>\n"
+        f'<main class="document" data-pdfm-document="1">\n' + "\n".join(rendered) + "\n</main>\n</body>\n</html>\n"
+    )
+    if standalone:
+        html = _inline_assets(html, project)
+
+    project.build.mkdir(parents=True, exist_ok=True)
+    project.document_html.write_text(html, encoding="utf-8")
+    if probe:
+        links = "".join(f'<a href="#{heading["id"]}">.</a>' for heading in headings)
+        probe_section = (
+            '<section class="pdfm-probe" id="pdfm-probe" data-pdfm-probe="1" aria-hidden="true">'
+            f'<a href="#pdfm-probe">.</a>{links}</section>'
+        )
+        (project.build / "document.map.html").write_text(
+            html.replace("</main>", probe_section + "\n</main>"), encoding="utf-8")
+    (project.build / "tokens.css").write_text(tokens_module.css_variables(tokens) + "\n", encoding="utf-8")
+
+    assets_used = sorted({img for s in sections for img in s.images})
+    manifest: dict[str, Any] = {
+        "schema": MANIFEST_SCHEMA,
+        "project": {"name": project.name, "mode": project.mode, "root": posix(project.root)},
+        "document": document,
+        "page": {
+            "format": tokens["page"]["format"],
+            "orientation": tokens["page"].get("orientation", "portrait"),
+            "width_mm": tokens["page"]["width_mm"],
+            "height_mm": tokens["page"]["height_mm"],
+            "margin": tokens["page"]["margin"],
+        },
+        "tokens_digest": tokens_module.digest(tokens),
+        "sections": [s.record() for s in sections],
+        "headings": headings,
+        "toc": toc_entries,
+        "toc_page_numbers": bool(page_map),
+        "assets": assets_used,
+        "external_links": sorted({link for s in sections for link in s.external_links}),
+        "content_issues": issues,
+        "stats": {
+            "sections": len(sections),
+            "headings": len(headings),
+            "chars": sum(s.chars for s in sections),
+            "figures": sum(s.figures for s in sections),
+            "tables": sum(s.tables for s in sections),
+        },
+        "files": {"document": project.rel(project.document_html), "manifest": project.rel(project.manifest_path),
+                  **({"map_document": project.rel(project.build / "document.map.html")} if probe else {})},
+        "build": {"generated": datetime.now().astimezone().isoformat(timespec="seconds"),
+                  "standalone": standalone,
+                  "html_sha256": hashlib.sha256(html.encode("utf-8")).hexdigest()},
+    }
+    project.manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return manifest
+
+
+def load_manifest(project: Project) -> dict[str, Any]:
+    """Load the current manifest or fail with a precise code."""
+    if not project.manifest_path.is_file():
+        fail("manifest_missing", "build/manifest.json does not exist.", hint="Run build_document.py first.")
+    return json.loads(project.manifest_path.read_text(encoding="utf-8"))

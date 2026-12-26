@@ -1,0 +1,74 @@
+{
+  "schema": "pdf-master-style/1",
+  "id": "swiss-minimal",
+  "name": "瑞士国际主义",
+  "summary": "国际主义平面风格：Arial 与中文无衬线字族、左对齐不齐右的正文、粗黑分隔线、单一信号红、大面积留白和超大章节编号。适合设计宣言、概览、作品集与活动手册。",
+  "version": "1.0.0",
+  "tags": [
+    "swiss",
+    "grid",
+    "minimal",
+    "zh"
+  ],
+  "best_for": [
+    "设计宣言",
+    "概览与作品集",
+    "活动手册",
+    "品牌规范摘要"
+  ],
+  "avoid": [
+    "需要温暖叙事的长篇特稿（考虑 editorial）",
+    "讲究正式感的学术论文（考虑 academic）"
+  ],
+  "tokens": {
+    "typography": {
+      "body": {
+        "family": "Arial, \"Source Han Sans SC\", \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", \"Hiragino Sans GB\", sans-serif",
+        "size": 10,
+        "line_height": 1.55,
+        "align": "left"
+      },
+      "heading": {
+        "family": "Arial, \"Source Han Sans SC\", \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", \"Hiragino Sans GB\", sans-serif",
+        "weight": 700
+      },
+      "scale": {
+        "h1": 30,
+        "h2": 18,
+        "h3": 13,
+        "h4": 11,
+        "small": 9,
+        "caption": 8.2,
+        "kicker": 8.2,
+        "lead": 12.5,
+        "cover": 48
+      }
+    },
+    "color": {
+      "ink": "#111111",
+      "ink_muted": "#55585c",
+      "accent": "#c81912",
+      "accent_2": "#2b2b2b",
+      "surface": "#ffffff",
+      "surface_alt": "#f1f1f1",
+      "rule": "#c9c9c9",
+      "link": "#c81912",
+      "on_accent": "#ffffff",
+      "warn": "#7a5200",
+      "risk": "#a81c14",
+      "ok": "#006b4f"
+    },
+    "spacing": {
+      "unit": 5,
+      "paragraph": 4.5,
+      "block": 9,
+      "section": 16
+    },
+    "cover": {
+      "background": "#ffffff",
+      "ink": "#111111",
+      "pad_x": 26,
+      "pad_y": 48
+    }
+  }
+}

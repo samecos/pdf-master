@@ -1,0 +1,78 @@
+{
+  "schema": "pdf-master-style/1",
+  "id": "technical-deepdive",
+  "name": "技术深潜文档",
+  "summary": "工程文档风格：信息密集但便于扫读，等宽字体的眉标与标签、浅蓝灰面板、紧凑表格、蓝灰色板与小型强调条。适合技术手册、架构说明、API 指南与运维手册。",
+  "version": "1.0.0",
+  "tags": [
+    "technical",
+    "engineering",
+    "documentation",
+    "zh"
+  ],
+  "best_for": [
+    "技术手册",
+    "架构说明",
+    "API 指南",
+    "运维手册"
+  ],
+  "avoid": [
+    "需要情感叙事的品牌故事（考虑 editorial）",
+    "面向高管的单页决策备忘（考虑 consulting-decision）"
+  ],
+  "tokens": {
+    "typography": {
+      "body": {
+        "family": "\"Segoe UI\", \"Source Han Sans SC\", \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", \"Hiragino Sans GB\", sans-serif",
+        "size": 9.8,
+        "line_height": 1.62,
+        "align": "left"
+      },
+      "heading": {
+        "family": "\"Segoe UI\", \"Source Han Sans SC\", \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", \"Hiragino Sans GB\", sans-serif",
+        "weight": 700
+      },
+      "mono": {
+        "family": "Consolas, \"Courier New\", monospace",
+        "size": 8.5
+      },
+      "scale": {
+        "h1": 22,
+        "h2": 15,
+        "h3": 12.5,
+        "h4": 10.8,
+        "small": 9,
+        "caption": 8.2,
+        "kicker": 8,
+        "lead": 11.5,
+        "cover": 32
+      }
+    },
+    "color": {
+      "ink": "#14212e",
+      "ink_muted": "#4b5d6e",
+      "accent": "#1560a8",
+      "accent_2": "#0e6f73",
+      "surface": "#ffffff",
+      "surface_alt": "#edf1f5",
+      "rule": "#c7d2dd",
+      "link": "#1560a8",
+      "on_accent": "#ffffff",
+      "warn": "#7f5500",
+      "risk": "#a5281e",
+      "ok": "#0d6a51"
+    },
+    "spacing": {
+      "unit": 3,
+      "paragraph": 3,
+      "block": 5,
+      "section": 9
+    },
+    "cover": {
+      "background": "#152430",
+      "ink": "#eef3f8",
+      "pad_x": 24,
+      "pad_y": 42
+    }
+  }
+}

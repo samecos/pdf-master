@@ -1,0 +1,128 @@
+/* swiss-minimal — International Typographic Style. Token variables only. */
+
+/* Header: oversized chapter number over a heavy black rule */
+.section-header {
+  border-bottom: 3pt solid var(--color-ink);
+  padding-top: var(--space-unit);
+  padding-bottom: var(--space-block);
+  margin-bottom: var(--space-section);
+}
+.section-number {
+  font-size: calc(var(--fs-h1) * 1.9);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  color: var(--color-accent);
+  margin-bottom: calc(var(--space-unit) * 1.2);
+}
+.section-kicker {
+  color: var(--color-ink);
+  letter-spacing: 0.18em;
+  margin-bottom: calc(var(--space-unit) * 1.5);
+}
+.section-kicker::before {
+  content: "";
+  display: inline-block;
+  width: 2.4mm;
+  height: 2.4mm;
+  margin-right: 2.2mm;
+  background: var(--color-accent);
+  vertical-align: 0.05em;
+}
+h1.section-title { font-weight: 700; line-height: 1.35; letter-spacing: -0.03em; }
+.section-header h1.section-title {
+  line-height: 1.1;
+  margin-bottom: calc(var(--space-unit) * 1.5);
+}
+.section-subtitle { max-width: 32em; color: var(--color-ink-muted); }
+
+h2 {
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  padding-top: var(--space-unit);
+  border-top: 0.75pt solid var(--color-ink);
+  margin-top: calc(var(--space-block) * 1.3);
+}
+h3 { font-weight: 700; letter-spacing: -0.01em; }
+
+/* Pull quote: bold sans between heavy rules */
+blockquote.pull {
+  border-top: 3pt solid var(--color-ink);
+  border-bottom: 0.75pt solid var(--color-ink);
+  padding: var(--space-block) 0;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: calc(var(--fs-h2) * 1.08);
+  line-height: 1.28;
+  letter-spacing: -0.015em;
+  color: var(--color-ink);
+  text-align: left;
+}
+blockquote.quote {
+  border-left: 3pt solid var(--color-accent);
+  color: var(--color-ink);
+  font-style: normal;
+}
+
+/* Callout and panel: flush white block with a red bar, no radius */
+.callout {
+  background: var(--color-surface);
+  border-left: 4pt solid var(--color-accent);
+  border-radius: 0;
+}
+.callout[data-kind="key"] { background: var(--color-accent-soft); }
+.callout-title { letter-spacing: 0.02em; }
+.panel { background: var(--color-surface-alt); border-radius: 0; }
+.card { border-radius: 0; }
+
+/* Figures: caption flush left */
+figure.figure { text-align: left; }
+figure.figure figcaption { text-align: left; letter-spacing: 0.01em; }
+
+/* Tables: heavy top and bottom rules, no header fill */
+table.table thead th {
+  background: transparent;
+  border-top: 2.5pt solid var(--color-ink);
+  border-bottom: 0.75pt solid var(--color-ink);
+  letter-spacing: 0.01em;
+}
+table.table tbody tr:last-child td { border-bottom: 2.5pt solid var(--color-ink); }
+
+/* KPIs: heavy black rule, tight figures */
+.kpi { border-top: 3pt solid var(--color-ink); padding-top: var(--space-unit); }
+.kpi-value {
+  font-family: var(--font-heading);
+  font-size: calc(var(--fs-h1) * 1.05);
+  letter-spacing: -0.035em;
+}
+.kpi-label { color: var(--color-ink-muted); }
+
+/* Steps: solid black squares */
+ol.steps > li::before {
+  background: var(--color-ink);
+  color: var(--color-surface);
+  border-radius: 0;
+  font-family: var(--font-heading);
+}
+
+.note { border-top: 0.75pt solid var(--color-ink); padding-top: var(--space-unit); }
+
+/* Cover: white ground, full-width signal bar, oversized flush-left title */
+.cover-rule {
+  width: 100%;
+  height: 6pt;
+  background: var(--color-accent);
+  margin-bottom: var(--space-section);
+}
+.section[data-role="cover"] .cover-title {
+  font-size: var(--fs-cover);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  max-width: 10em;
+  margin-bottom: var(--space-block);
+  color: var(--cover-ink);
+}
+.cover-subtitle { max-width: 28em; }
+.cover-meta { letter-spacing: 0.06em; }

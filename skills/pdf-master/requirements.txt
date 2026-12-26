@@ -1,0 +1,25 @@
+# pdf-master runtime dependencies
+#
+# Core (required):
+playwright>=1.40
+pymupdf>=1.24
+lxml>=5.0
+markdown-it-py>=3.0
+Jinja2>=3.1
+PyYAML>=6.0
+Pillow>=10.0
+fonttools>=4.40
+
+# Source intake:
+openpyxl>=3.1
+python-pptx>=1.0
+beautifulsoup4>=4.12
+markdownify>=0.11
+requests>=2.31
+
+# Figures:
+matplotlib>=3.7
+numpy>=1.24
+
+# Optional:
+# python-docx>=1.1        # DOCX source conversion (otherwise reported as skipped)

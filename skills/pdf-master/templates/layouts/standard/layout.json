@@ -1,0 +1,44 @@
+{
+  "schema": "pdf-master-layout/1",
+  "id": "standard",
+  "name": "标准 A4 单栏",
+  "summary": "A4 纵向、22/18/20/18 mm 页边距、单栏正文；封面出血、章节页、目录页、附录与版权页各有一个外壳。",
+  "version": "1.0.0",
+  "tags": [
+    "a4",
+    "single-column"
+  ],
+  "tokens": {
+    "page": {
+      "format": "A4",
+      "orientation": "portrait",
+      "margin": {
+        "top": 22,
+        "right": 18,
+        "bottom": 20,
+        "left": 18
+      },
+      "gutter": 0
+    },
+    "page_labels": [
+      {
+        "role": "frontmatter",
+        "style": "r"
+      },
+      {
+        "role": "chapter",
+        "style": "D",
+        "start": 1
+      }
+    ]
+  },
+  "roster": {
+    "cover": "Full-bleed cover: optional logo and kicker at the top, accent rule, title, subtitle and meta line at the bottom.",
+    "toc": "Section title with a rule, then the generated table of contents.",
+    "frontmatter": "Title block without a chapter number, for summaries and prefaces.",
+    "chapter": "Chapter number and kicker above the title, subtitle below, then the body.",
+    "appendix": "Appendix letter above the title, same rhythm as a chapter.",
+    "colophon": "Small-type closing page for version, copyright and method notes.",
+    "fullbleed": "Zero-margin page with a small caption-style title and edge-to-edge content."
+  }
+}

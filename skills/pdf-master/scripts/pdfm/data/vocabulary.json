@@ -1,0 +1,642 @@
+{
+  "version": 1,
+  "reserved_id_prefix": "pdfm-",
+  "forbidden_elements": [
+    "script",
+    "iframe",
+    "object",
+    "embed",
+    "video",
+    "audio",
+    "canvas",
+    "form",
+    "input",
+    "button",
+    "select",
+    "textarea",
+    "style",
+    "link",
+    "meta",
+    "base",
+    "details",
+    "summary",
+    "dialog",
+    "template",
+    "slot",
+    "picture",
+    "source",
+    "map",
+    "area",
+    "frame",
+    "frameset",
+    "marquee",
+    "applet",
+    "noscript",
+    "portal",
+    "math",
+    "section",
+    "article",
+    "header",
+    "footer",
+    "main",
+    "h1"
+  ],
+  "forbidden_attrs": [
+    "style",
+    "srcset",
+    "hidden",
+    "contenteditable",
+    "tabindex",
+    "draggable",
+    "spellcheck",
+    "width",
+    "height",
+    "loading",
+    "download",
+    "target",
+    "ping",
+    "formaction",
+    "autofocus",
+    "bgcolor",
+    "align",
+    "valign",
+    "border",
+    "cellpadding",
+    "cellspacing"
+  ],
+  "global_attrs": [
+    "id",
+    "class",
+    "role",
+    "aria-label",
+    "aria-hidden",
+    "title",
+    "lang",
+    "dir"
+  ],
+  "utility_classes": [
+    "avoid-break",
+    "keep-with-next",
+    "text-left",
+    "text-center",
+    "text-right",
+    "nowrap",
+    "no-indent",
+    "mt-0",
+    "mb-0",
+    "mt-1",
+    "mb-1",
+    "mt-2",
+    "mb-2",
+    "full-width",
+    "align-top",
+    "align-middle",
+    "align-bottom"
+  ],
+  "elements": {
+    "p": {
+      "classes": [
+        "lead",
+        "small",
+        "muted",
+        "caption",
+        "callout-title",
+        "kpi-label",
+        "kpi-value",
+        "kpi-delta",
+        "signature-label",
+        "source",
+        "note"
+      ]
+    },
+    "div": {
+      "classes": [
+        "callout",
+        "kpi-row",
+        "kpi",
+        "columns",
+        "col",
+        "grid",
+        "cell",
+        "sidebar",
+        "panel",
+        "card",
+        "timeline",
+        "timeline-item",
+        "table-wrap",
+        "signature",
+        "signature-line",
+        "page-break",
+        "keep",
+        "note",
+        "meta-row",
+        "meta-item"
+      ]
+    },
+    "span": {
+      "classes": [
+        "lead",
+        "muted",
+        "small",
+        "kicker",
+        "tag",
+        "badge",
+        "num",
+        "label",
+        "value",
+        "highlight",
+        "caption",
+        "unit",
+        "toc-number",
+        "toc-title",
+        "toc-leader",
+        "toc-page"
+      ]
+    },
+    "figure": {
+      "classes": [
+        "figure",
+        "chart",
+        "plate",
+        "bleed"
+      ],
+      "attrs": [
+        "data-size",
+        "data-edge"
+      ]
+    },
+    "figcaption": {
+      "classes": ""
+    },
+    "blockquote": {
+      "classes": [
+        "quote",
+        "pull"
+      ]
+    },
+    "ul": {
+      "classes": [
+        "checklist",
+        "plain",
+        "toc-list"
+      ]
+    },
+    "ol": {
+      "classes": [
+        "steps",
+        "plain",
+        "toc-list"
+      ],
+      "attrs": [
+        "start"
+      ]
+    },
+    "li": {
+      "classes": [
+        "toc-item",
+        "toc-level-1",
+        "toc-level-2",
+        "toc-level-3"
+      ]
+    },
+    "dl": {
+      "classes": [
+        "defs"
+      ]
+    },
+    "dt": {
+      "classes": ""
+    },
+    "dd": {
+      "classes": ""
+    },
+    "table": {
+      "classes": [
+        "table",
+        "data",
+        "compact",
+        "grid"
+      ],
+      "attrs": [
+        "data-zebra",
+        "data-compact"
+      ]
+    },
+    "thead": {
+      "classes": ""
+    },
+    "tbody": {
+      "classes": ""
+    },
+    "tfoot": {
+      "classes": ""
+    },
+    "tr": {
+      "classes": ""
+    },
+    "th": {
+      "classes": [
+        "num"
+      ],
+      "attrs": [
+        "colspan",
+        "rowspan",
+        "scope",
+        "data-align"
+      ]
+    },
+    "td": {
+      "classes": [
+        "num"
+      ],
+      "attrs": [
+        "colspan",
+        "rowspan",
+        "data-align"
+      ]
+    },
+    "caption": {
+      "classes": ""
+    },
+    "pre": {
+      "classes": [
+        "code"
+      ]
+    },
+    "code": {
+      "classes": ""
+    },
+    "aside": {
+      "classes": [
+        "sidebar"
+      ]
+    },
+    "nav": {
+      "classes": [
+        "toc"
+      ]
+    },
+    "a": {
+      "classes": "",
+      "attrs": [
+        "href"
+      ]
+    },
+    "img": {
+      "classes": "",
+      "attrs": [
+        "src",
+        "alt"
+      ],
+      "required": [
+        "alt"
+      ]
+    },
+    "svg": {
+      "classes": [
+        "chart-svg",
+        "diagram-svg"
+      ],
+      "attrs": [
+        "viewBox",
+        "xmlns",
+        "width",
+        "height",
+        "preserveAspectRatio",
+        "data-chart",
+        "data-source",
+        "viewbox",
+        "preserveaspectratio"
+      ]
+    },
+    "h2": {
+      "classes": ""
+    },
+    "h3": {
+      "classes": ""
+    },
+    "h4": {
+      "classes": ""
+    },
+    "h5": {
+      "classes": ""
+    },
+    "h6": {
+      "classes": ""
+    },
+    "hr": {
+      "classes": [
+        "rule"
+      ]
+    },
+    "strong": {
+      "classes": ""
+    },
+    "em": {
+      "classes": ""
+    },
+    "sup": {
+      "classes": ""
+    },
+    "sub": {
+      "classes": ""
+    },
+    "abbr": {
+      "classes": "",
+      "attrs": [
+        "title"
+      ]
+    },
+    "mark": {
+      "classes": ""
+    },
+    "kbd": {
+      "classes": ""
+    },
+    "small": {
+      "classes": ""
+    },
+    "br": {
+      "classes": ""
+    },
+    "time": {
+      "classes": "",
+      "attrs": [
+        "datetime"
+      ]
+    },
+    "cite": {
+      "classes": ""
+    },
+    "q": {
+      "classes": ""
+    },
+    "s": {
+      "classes": ""
+    },
+    "u": {
+      "classes": ""
+    },
+    "b": {
+      "classes": ""
+    },
+    "i": {
+      "classes": ""
+    }
+  },
+  "data_values": {
+    "div.callout[data-kind]": [
+      "info",
+      "note",
+      "tip",
+      "warn",
+      "risk",
+      "key",
+      "quote"
+    ],
+    "div.kpi-row[data-cols]": [
+      2,
+      3,
+      4
+    ],
+    "div.columns[data-cols]": [
+      2,
+      3
+    ],
+    "div.grid[data-cols]": [
+      2,
+      3,
+      4
+    ],
+    "div.timeline-item[data-state]": [
+      "done",
+      "current",
+      "upcoming"
+    ],
+    "div.card[data-emphasis]": [
+      "default",
+      "accent",
+      "muted"
+    ],
+    "figure[data-size]": [
+      "small",
+      "medium",
+      "large",
+      "full"
+    ],
+    "figure.bleed[data-edge]": [
+      "left",
+      "right",
+      "top",
+      "bottom",
+      "all"
+    ],
+    "table[data-zebra]": [
+      true
+    ],
+    "table[data-compact]": [
+      true
+    ],
+    "th[data-align]": [
+      "left",
+      "center",
+      "right"
+    ],
+    "td[data-align]": [
+      "left",
+      "center",
+      "right"
+    ],
+    "span.tag[data-kind]": [
+      "default",
+      "accent",
+      "warn",
+      "ok",
+      "muted"
+    ]
+  },
+  "components": {
+    "callout": {
+      "element": "div",
+      "class": "callout",
+      "purpose": "Highlighted aside for a key conclusion, warning, risk or tip.",
+      "children": "p.callout-title (optional) then p / ul / ol",
+      "example": "<div class=\"callout\" data-kind=\"key\"><p class=\"callout-title\">核心结论</p><p>……</p></div>"
+    },
+    "kpi-row": {
+      "element": "div",
+      "class": "kpi-row",
+      "purpose": "Two to four headline numbers side by side.",
+      "children": "div.kpi > p.kpi-value + p.kpi-label (+ p.kpi-delta)",
+      "example": "<div class=\"kpi-row\" data-cols=\"3\"><div class=\"kpi\"><p class=\"kpi-value\">42%</p><p class=\"kpi-label\">同比提升</p></div></div>"
+    },
+    "columns": {
+      "element": "div",
+      "class": "columns",
+      "purpose": "Short side-by-side blocks. The row is atomic: it never splits across pages, so keep each column brief.",
+      "children": "div.col",
+      "example": "<div class=\"columns\" data-cols=\"2\"><div class=\"col\"><p>左栏</p></div><div class=\"col\"><p>右栏</p></div></div>"
+    },
+    "grid": {
+      "element": "div",
+      "class": "grid",
+      "purpose": "Grid of cells, each holding a card, panel or short text block.",
+      "children": "div.cell",
+      "example": "<div class=\"grid\" data-cols=\"3\"><div class=\"cell\"><div class=\"card\"><p>……</p></div></div></div>"
+    },
+    "card": {
+      "element": "div",
+      "class": "card",
+      "purpose": "Bounded surface for one grouped idea; data-emphasis selects default, accent or muted.",
+      "children": "p / ul / dl",
+      "example": "<div class=\"card\" data-emphasis=\"accent\"><p>……</p></div>"
+    },
+    "panel": {
+      "element": "div",
+      "class": "panel",
+      "purpose": "Lightly tinted block for supplementary detail without a border.",
+      "children": "p / ul / ol / table",
+      "example": "<div class=\"panel\"><p>……</p></div>"
+    },
+    "sidebar": {
+      "element": "aside",
+      "class": "sidebar",
+      "purpose": "Side note that belongs to the surrounding argument but is not the main line.",
+      "children": "p / ul",
+      "example": "<aside class=\"sidebar\"><p>……</p></aside>"
+    },
+    "timeline": {
+      "element": "div",
+      "class": "timeline",
+      "purpose": "Ordered milestones with a state; data-state selects done, current or upcoming.",
+      "children": "div.timeline-item > p.small.muted (time) + p (title) + p (detail)",
+      "example": "<div class=\"timeline\"><div class=\"timeline-item\" data-state=\"done\"><p class=\"small muted\">2026 Q1</p><p>立项</p></div></div>"
+    },
+    "figure": {
+      "element": "figure",
+      "class": "figure",
+      "purpose": "Image, chart or plate with an optional caption. data-size selects small, medium, large or full width.",
+      "children": "img or svg, then figcaption",
+      "example": "<figure class=\"figure\" data-size=\"large\"><img src=\"assets/chart.png\" alt=\"季度收入柱状图\"><figcaption>图 1 季度收入</figcaption></figure>"
+    },
+    "chart": {
+      "element": "figure",
+      "class": "chart",
+      "purpose": "Vector chart. Reference an SVG produced by chart_svg.py, or write inline SVG with role=\"img\" and aria-label.",
+      "children": "img (svg) or svg.chart-svg, then figcaption",
+      "example": "<figure class=\"figure chart\"><img src=\"assets/charts/revenue.svg\" alt=\"收入趋势折线图\"><figcaption>图 2 收入趋势</figcaption></figure>"
+    },
+    "bleed": {
+      "element": "figure",
+      "class": "bleed",
+      "purpose": "Image that reaches one or more page edges; data-edge selects left, right, top, bottom or all.",
+      "children": "img",
+      "example": "<figure class=\"figure bleed\" data-edge=\"right\"><img src=\"assets/hero.jpg\" alt=\"工厂外景\"></figure>"
+    },
+    "plate": {
+      "element": "figure",
+      "class": "plate",
+      "purpose": "Full-column illustration or photo without a caption frame.",
+      "children": "img or svg",
+      "example": "<figure class=\"figure plate\"><img src=\"assets/plate.jpg\" alt=\"产品全景\"></figure>"
+    },
+    "quote": {
+      "element": "blockquote",
+      "class": "quote",
+      "purpose": "Attributed quotation; Markdown '>' produces it, add <cite> for the source.",
+      "children": "p, cite",
+      "example": "<blockquote class=\"quote\"><p>……</p><cite>— 来源</cite></blockquote>"
+    },
+    "pull": {
+      "element": "blockquote",
+      "class": "pull",
+      "purpose": "Pull quote that enlarges one sentence for emphasis.",
+      "children": "p",
+      "example": "<blockquote class=\"pull\"><p>一句话结论。</p></blockquote>"
+    },
+    "steps": {
+      "element": "ol",
+      "class": "steps",
+      "purpose": "Numbered procedure with emphasized step markers.",
+      "children": "li",
+      "example": "<ol class=\"steps\"><li>准备素材</li><li>生成草稿</li></ol>"
+    },
+    "checklist": {
+      "element": "ul",
+      "class": "checklist",
+      "purpose": "Checklist with square markers.",
+      "children": "li",
+      "example": "<ul class=\"checklist\"><li>已核对数据</li></ul>"
+    },
+    "defs": {
+      "element": "dl",
+      "class": "defs",
+      "purpose": "Definition list for terms and abbreviations.",
+      "children": "dt + dd",
+      "example": "<dl class=\"defs\"><dt>PDF</dt><dd>便携式文档格式</dd></dl>"
+    },
+    "signature": {
+      "element": "div",
+      "class": "signature",
+      "purpose": "Signature or approval block with ruled lines.",
+      "children": "div.signature-line + p.signature-label",
+      "example": "<div class=\"signature\"><div class=\"signature-line\"></div><p class=\"signature-label\">审批人</p></div>"
+    },
+    "meta-row": {
+      "element": "div",
+      "class": "meta-row",
+      "purpose": "Label/value metadata row for covers and colophons.",
+      "children": "div.meta-item > span.label + span.value",
+      "example": "<div class=\"meta-row\"><div class=\"meta-item\"><span class=\"label\">版本</span><span class=\"value\">v1.0</span></div></div>"
+    },
+    "tag": {
+      "element": "span",
+      "class": "tag",
+      "purpose": "Inline status tag; data-kind selects default, accent, warn, ok or muted.",
+      "children": "text",
+      "example": "<span class=\"tag\" data-kind=\"ok\">已完成</span>"
+    },
+    "note": {
+      "element": "p",
+      "class": "note",
+      "purpose": "Small-print remark, such as a legal or methodological caveat.",
+      "children": "text",
+      "example": "<p class=\"note\">口径说明：……</p>"
+    },
+    "source": {
+      "element": "p",
+      "class": "source",
+      "purpose": "Source line under a figure or table.",
+      "children": "text",
+      "example": "<p class=\"source\">来源：公司年报</p>"
+    },
+    "page-break": {
+      "element": "div",
+      "class": "page-break",
+      "purpose": "Force a page break at this point. The '<!-- pdfm:pagebreak -->' directive is equivalent.",
+      "children": "none",
+      "example": "<div class=\"page-break\"></div>"
+    },
+    "keep": {
+      "element": "div",
+      "class": "keep",
+      "purpose": "Keep a block and its contents on one page.",
+      "children": "any",
+      "example": "<div class=\"keep\"><p>……</p></div>"
+    },
+    "table": {
+      "element": "table",
+      "class": "table",
+      "purpose": "Data table. Markdown pipe tables are preferred; raw tables add data-zebra, data-compact and per-cell data-align.",
+      "children": "thead, tbody, tr, th[scope], td",
+      "example": "<table class=\"table\" data-zebra=\"true\"><thead><tr><th scope=\"col\">项目</th><th scope=\"col\" data-align=\"right\">数值</th></tr></thead><tbody><tr><td>收入</td><td data-align=\"right\">120</td></tr></tbody></table>"
+    },
+    "code": {
+      "element": "pre",
+      "class": "code",
+      "purpose": "Fenced code block; long lines wrap instead of overflowing the page.",
+      "children": "code",
+      "example": "```python\\nprint(\"hi\")\\n```"
+    }
+  }
+}

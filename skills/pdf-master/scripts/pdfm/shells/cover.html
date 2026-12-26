@@ -1,0 +1,12 @@
+<div class="cover-inner">
+  <div class="cover-top">
+    {% if assets.logo %}<img class="cover-logo" src="{{ assets.logo }}" alt="">{% endif %}
+    {% if kicker %}<p class="cover-kicker">{{ kicker|e }}</p>{% endif %}
+  </div>
+  <div class="cover-bottom">
+    <div class="cover-rule"></div>
+    <h1 class="section-title cover-title" id="{{ id }}">{{ title|e }}</h1>
+    {% if subtitle %}<p class="cover-subtitle">{{ subtitle|e }}</p>{% endif %}
+    {% if meta_line %}<p class="cover-meta">{{ meta_line|e }}</p>{% endif %}
+  </div>
+</div>

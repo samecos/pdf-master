@@ -1,0 +1,52 @@
+{
+  "schema": "pdf-master-template-index/1",
+  "kind": "deck",
+  "entries": [
+    {
+      "id": "manual",
+      "name": "操作手册",
+      "summary": "封面、目录、概述、使用前准备、操作步骤、维护检查等章节，以及故障排查附录与版权页；章节用中文序号，步骤、清单与警告使用内置组件。",
+      "root": "decks/manual",
+      "version": "1.0.0",
+      "tags": [
+        "manual",
+        "howto",
+        "zh"
+      ]
+    },
+    {
+      "id": "proposal",
+      "name": "项目方案建议书",
+      "summary": "封面、目录、问题与背景、方案建议、实施计划、团队分工、商务条款、下一步、附录与版权页；章节用中文序号编号，目录与书签自动生成。",
+      "root": "decks/proposal",
+      "version": "1.0.0",
+      "tags": [
+        "proposal",
+        "zh"
+      ]
+    },
+    {
+      "id": "report",
+      "name": "评估报告",
+      "summary": "封面、目录、执行摘要、若干章节、附录与版权页；章节用中文序号，前置部分用罗马页码。",
+      "root": "decks/report",
+      "version": "1.0.0",
+      "tags": [
+        "report",
+        "zh"
+      ]
+    },
+    {
+      "id": "whitepaper",
+      "name": "白皮书",
+      "summary": "封面、摘要、目录、背景、方法、发现、讨论、结论、参考文献与版权页；章节用阿拉伯数字编号，摘要与目录用罗马页码。",
+      "root": "decks/whitepaper",
+      "version": "1.0.0",
+      "tags": [
+        "whitepaper",
+        "research",
+        "zh"
+      ]
+    }
+  ]
+}

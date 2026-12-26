@@ -1,0 +1,103 @@
+{
+  "schema": "pdf-master-deck/1",
+  "id": "proposal",
+  "name": "项目方案建议书",
+  "summary": "封面、目录、问题与背景、方案建议、实施计划、团队分工、商务条款、下一步、附录与版权页；章节用中文序号编号，目录与书签自动生成。",
+  "version": "1.0.0",
+  "kind": "proposal",
+  "tags": [
+    "proposal",
+    "zh"
+  ],
+  "tokens": {
+    "numbering": {
+      "chapter": "chinese",
+      "figure": "decimal",
+      "table": "decimal"
+    },
+    "page_labels": [
+      {
+        "role": "frontmatter",
+        "style": "r"
+      },
+      {
+        "role": "chapter",
+        "style": "D",
+        "start": 1
+      }
+    ],
+    "toc": {
+      "depth": 2,
+      "leader": true
+    },
+    "outline": {
+      "depth": 3,
+      "exclude_roles": [
+        "cover",
+        "colophon"
+      ]
+    }
+  },
+  "sections": [
+    {
+      "file": "00-cover.md",
+      "role": "cover",
+      "title": "封面",
+      "note": "标题、副标题、眉标；客户名称、作者、日期与版本用 meta 设置"
+    },
+    {
+      "file": "01-toc.md",
+      "role": "toc",
+      "title": "目录",
+      "note": "由构建自动生成"
+    },
+    {
+      "file": "02-problem.md",
+      "role": "chapter",
+      "title": "问题与背景",
+      "note": "客户现状、关键问题、目标与成功标准"
+    },
+    {
+      "file": "03-approach.md",
+      "role": "chapter",
+      "title": "方案建议",
+      "note": "总体思路、方案范围与关键取舍"
+    },
+    {
+      "file": "04-plan.md",
+      "role": "chapter",
+      "title": "实施计划与时间线",
+      "note": "阶段、里程碑、交付物与时间表"
+    },
+    {
+      "file": "05-team.md",
+      "role": "chapter",
+      "title": "团队与分工",
+      "note": "角色、职责、投入与协作机制"
+    },
+    {
+      "file": "06-commercials.md",
+      "role": "chapter",
+      "title": "商务条款",
+      "note": "报价口径、付款方式、报价有效期与前提假设"
+    },
+    {
+      "file": "07-next-steps.md",
+      "role": "chapter",
+      "title": "下一步",
+      "note": "待确认事项、决策节点与启动条件"
+    },
+    {
+      "file": "90-appendix.md",
+      "role": "appendix",
+      "title": "附录",
+      "note": "假设、清单与补充材料"
+    },
+    {
+      "file": "99-colophon.md",
+      "role": "colophon",
+      "title": "版权与版本",
+      "note": "版本、生成方式与声明"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 64" width="260" height="64" role="img" aria-label="Verdant Advisory 标志">
+  <path d="M14 52 C14 28 30 12 52 12 C52 36 36 52 14 52 Z" fill="#1f5538"/>
+  <path d="M21 45 C29 34 38 25 47 17" fill="none" stroke="#f7f3ea" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="58" cy="12" r="5" fill="#8f600d"/>
+  <text x="74" y="34" font-family="Georgia, 'Times New Roman', serif" font-size="26" font-weight="700" letter-spacing="1.5" fill="#1f5538">VERDANT</text>
+  <text x="75" y="52" font-family="Georgia, 'Times New Roman', serif" font-size="12" font-weight="700" letter-spacing="5" fill="#8f600d">ADVISORY</text>
+</svg>

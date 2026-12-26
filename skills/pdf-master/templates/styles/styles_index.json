@@ -1,0 +1,83 @@
+{
+  "schema": "pdf-master-template-index/1",
+  "kind": "style",
+  "entries": [
+    {
+      "id": "academic",
+      "name": "学术论文",
+      "summary": "中文学术论文版式：宋体正文与约 1.5 倍行距、黑体风格标题、楷体引文、克制的黑灰配色，图注置于图下、小字号注释。适合研究论文、文献综述与技术报告。",
+      "root": "styles/academic",
+      "version": "1.0.0",
+      "tags": [
+        "academic",
+        "paper",
+        "scholarly",
+        "zh"
+      ]
+    },
+    {
+      "id": "consulting-decision",
+      "name": "咨询决策备忘",
+      "summary": "面向决策的咨询备忘录：海军蓝与灰色板、厚重的顶部规则线、强表格样式与放大的关键指标，几乎没有装饰，章节副标题直接写出结论。适合管理层汇报、决策备忘与投委会材料。",
+      "root": "styles/consulting-decision",
+      "version": "1.0.0",
+      "tags": [
+        "consulting",
+        "memo",
+        "decision",
+        "zh"
+      ]
+    },
+    {
+      "id": "editorial",
+      "name": "杂志长篇特稿",
+      "summary": "杂志式的长篇特稿：衬线大标题与章首首字下沉、宽松行距、大号引文、发丝分隔线、克制的暖红强调色，封面为深色底上的非对称大标题。适合品牌故事、深度报道与人物特稿。",
+      "root": "styles/editorial",
+      "version": "1.0.0",
+      "tags": [
+        "editorial",
+        "magazine",
+        "longform",
+        "zh"
+      ]
+    },
+    {
+      "id": "standard",
+      "name": "标准商务报告",
+      "summary": "克制的中文长文报告：宋体正文、微软雅黑标题、蓝色强调、细分隔线。适合评估报告、方案与白皮书。",
+      "root": "styles/standard",
+      "version": "1.0.0",
+      "tags": [
+        "report",
+        "corporate",
+        "zh"
+      ]
+    },
+    {
+      "id": "swiss-minimal",
+      "name": "瑞士国际主义",
+      "summary": "国际主义平面风格：Arial 与中文无衬线字族、左对齐不齐右的正文、粗黑分隔线、单一信号红、大面积留白和超大章节编号。适合设计宣言、概览、作品集与活动手册。",
+      "root": "styles/swiss-minimal",
+      "version": "1.0.0",
+      "tags": [
+        "swiss",
+        "grid",
+        "minimal",
+        "zh"
+      ]
+    },
+    {
+      "id": "technical-deepdive",
+      "name": "技术深潜文档",
+      "summary": "工程文档风格：信息密集但便于扫读，等宽字体的眉标与标签、浅蓝灰面板、紧凑表格、蓝灰色板与小型强调条。适合技术手册、架构说明、API 指南与运维手册。",
+      "root": "styles/technical-deepdive",
+      "version": "1.0.0",
+      "tags": [
+        "technical",
+        "engineering",
+        "documentation",
+        "zh"
+      ]
+    }
+  ]
+}

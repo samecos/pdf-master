@@ -1,0 +1,74 @@
+{
+  "schema": "pdf-master-style/1",
+  "id": "consulting-decision",
+  "name": "咨询决策备忘",
+  "summary": "面向决策的咨询备忘录：海军蓝与灰色板、厚重的顶部规则线、强表格样式与放大的关键指标，几乎没有装饰，章节副标题直接写出结论。适合管理层汇报、决策备忘与投委会材料。",
+  "version": "1.0.0",
+  "tags": [
+    "consulting",
+    "memo",
+    "decision",
+    "zh"
+  ],
+  "best_for": [
+    "决策备忘",
+    "管理层汇报",
+    "投委会材料",
+    "咨询交付报告"
+  ],
+  "avoid": [
+    "轻松的叙事特稿（考虑 editorial）",
+    "长篇技术参考手册（考虑 technical-deepdive）"
+  ],
+  "tokens": {
+    "typography": {
+      "body": {
+        "family": "\"Times New Roman\", \"Source Han Serif SC\", \"Noto Serif CJK SC\", \"Songti SC\", SimSun, \"STSong\", serif",
+        "size": 10.2,
+        "line_height": 1.58,
+        "align": "left"
+      },
+      "heading": {
+        "family": "\"Segoe UI\", \"Source Han Sans SC\", \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", \"Hiragino Sans GB\", sans-serif",
+        "weight": 700
+      },
+      "scale": {
+        "h1": 26,
+        "h2": 15,
+        "h3": 12,
+        "h4": 10.8,
+        "small": 9,
+        "caption": 8.2,
+        "kicker": 8.2,
+        "lead": 11.5,
+        "cover": 34
+      }
+    },
+    "color": {
+      "ink": "#10213a",
+      "ink_muted": "#4c5868",
+      "accent": "#1b4f8c",
+      "accent_2": "#14625c",
+      "surface": "#ffffff",
+      "surface_alt": "#f2f4f7",
+      "rule": "#cdd5df",
+      "link": "#1b4f8c",
+      "on_accent": "#ffffff",
+      "warn": "#7f5500",
+      "risk": "#a5281e",
+      "ok": "#13614a"
+    },
+    "spacing": {
+      "unit": 3.5,
+      "paragraph": 4,
+      "block": 6.5,
+      "section": 12
+    },
+    "cover": {
+      "background": "#ffffff",
+      "ink": "#10213a",
+      "pad_x": 24,
+      "pad_y": 38
+    }
+  }
+}

@@ -1,0 +1,104 @@
+{
+  "schema": "pdf-master-deck/1",
+  "id": "whitepaper",
+  "name": "白皮书",
+  "summary": "封面、摘要、目录、背景、方法、发现、讨论、结论、参考文献与版权页；章节用阿拉伯数字编号，摘要与目录用罗马页码。",
+  "version": "1.0.0",
+  "kind": "whitepaper",
+  "tags": [
+    "whitepaper",
+    "research",
+    "zh"
+  ],
+  "tokens": {
+    "numbering": {
+      "chapter": "decimal",
+      "figure": "decimal",
+      "table": "decimal"
+    },
+    "page_labels": [
+      {
+        "role": "frontmatter",
+        "style": "r"
+      },
+      {
+        "role": "chapter",
+        "style": "D",
+        "start": 1
+      }
+    ],
+    "toc": {
+      "depth": 2,
+      "leader": true
+    },
+    "outline": {
+      "depth": 3,
+      "exclude_roles": [
+        "cover",
+        "colophon"
+      ]
+    }
+  },
+  "sections": [
+    {
+      "file": "00-cover.md",
+      "role": "cover",
+      "title": "封面",
+      "note": "标题、副标题、眉标；作者、发布日期与版本用 meta 设置"
+    },
+    {
+      "file": "01-abstract.md",
+      "role": "frontmatter",
+      "title": "摘要",
+      "note": "核心结论、方法与证据一览，不编章号"
+    },
+    {
+      "file": "02-toc.md",
+      "role": "toc",
+      "title": "目录",
+      "note": "由构建自动生成"
+    },
+    {
+      "file": "03-background.md",
+      "role": "chapter",
+      "title": "背景",
+      "note": "问题缘起、现状与本文范围"
+    },
+    {
+      "file": "04-method.md",
+      "role": "chapter",
+      "title": "方法",
+      "note": "研究设计、数据来源、分析口径与局限"
+    },
+    {
+      "file": "05-findings.md",
+      "role": "chapter",
+      "title": "发现",
+      "note": "按主题呈现证据，每节只讲一个结论"
+    },
+    {
+      "file": "06-discussion.md",
+      "role": "chapter",
+      "title": "讨论",
+      "note": "发现的含义、边界条件与反例"
+    },
+    {
+      "file": "07-conclusion.md",
+      "role": "chapter",
+      "title": "结论",
+      "note": "回答研究问题，给出建议与后续方向"
+    },
+    {
+      "file": "90-references.md",
+      "role": "appendix",
+      "title": "参考文献",
+      "note": "只列正文实际引用的文献，不编附录序号"
+    },
+    {
+      "file": "99-colophon.md",
+      "role": "colophon",
+      "title": "版权与版本",
+      "note": "版本、生成方式与声明"
+    }
+  ]
+}

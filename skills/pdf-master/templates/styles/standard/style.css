@@ -1,0 +1,14 @@
+/* standard — restrained corporate long-form. Token variables only. */
+
+.section-header { border-bottom-width: 1pt; }
+.section-number { letter-spacing: 0.16em; }
+.section-subtitle { max-width: 34em; }
+
+table.table thead th { background: var(--color-surface-alt); }
+table.table tbody tr:last-child td { border-bottom-color: var(--color-rule); }
+
+.callout { border-radius: 0 2pt 2pt 0; }
+.kpi { border-top-color: var(--color-accent); }
+
+figure.figure figcaption { text-align: left; }
+blockquote.pull { font-size: var(--fs-h3); }

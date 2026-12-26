@@ -1,0 +1,248 @@
+# -*- coding: utf-8 -*-
+"""Checks against the rendered PDF.
+
+Everything here is measured on the delivered artifact: page geometry, blank
+pages, font embedding, real text on the mapped pages, the bookmark outline,
+links, page labels, safe margins and suspected widows and orphans.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+from . import pagemap
+from .vocabulary import issue
+
+MM_TO_PT = 72 / 25.4
+MAX_REPORTED = 8
+
+
+def _normalize(text: str) -> str:
+    return re.sub(r"\s+", "", text or "")
+
+
+def _flow_blocks(page: Any, top: float, bottom: float) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for block in page.get_text("dict").get("blocks", []):
+        if block.get("type") != 0:
+            continue
+        lines = block.get("lines", [])
+        if not lines:
+            continue
+        bbox = block["bbox"]
+        if bbox[3] <= top - 2 or bbox[1] >= bottom + 2:
+            continue  # running chrome band
+        spans = lines[0].get("spans", [])
+        rows.append({
+            "lines": len(lines),
+            "x0": bbox[0],
+            "x1": bbox[2],
+            "y0": bbox[1],
+            "y1": bbox[3],
+            "size": spans[0]["size"] if spans else 0.0,
+        })
+    return rows
+
+
+def run(
+    pdf_path: Path,
+    manifest: dict[str, Any],
+    render: dict[str, Any],
+    tokens: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Return issues found in the rendered draft PDF."""
+    import fitz
+
+    issues: list[dict[str, Any]] = []
+    page_map: dict[str, int] = {k: int(v) for k, v in render["page_map"].items()}
+    labels: list[str] = render["labels"]
+    expected_outline = render["outline"]
+    sections = manifest["sections"]
+    doc = fitz.open(pdf_path)
+    try:
+        pages = doc.page_count
+        width_pt = float(manifest["page"]["width_mm"]) * MM_TO_PT
+        height_pt = float(manifest["page"]["height_mm"]) * MM_TO_PT
+        margin = tokens["page"]["margin"]
+        left, right = margin["left"] * MM_TO_PT, width_pt - margin["right"] * MM_TO_PT
+        top, bottom = margin["top"] * MM_TO_PT, height_pt - margin["bottom"] * MM_TO_PT
+        ranges = pagemap.section_pages(sections, page_map, pages)
+        section_of_page: dict[int, dict[str, Any]] = {}
+        for entry in ranges:
+            for number in range(entry["start"], entry["end"] + 1):
+                section_of_page[number] = entry["section"]
+
+        # -- geometry and emptiness -------------------------------------
+        odd_starts = {page_map[s["id"]] for s in sections if s.get("break") == "odd" and s["id"] in page_map}
+        for number, page in enumerate(doc, start=1):
+            if abs(page.rect.width - width_pt) > 1 or abs(page.rect.height - height_pt) > 1:
+                issues.append(issue(
+                    "page_size_mismatch",
+                    f"Page {number} is {page.rect.width:.1f}×{page.rect.height:.1f}pt, expected "
+                    f"{width_pt:.1f}×{height_pt:.1f}pt.", hint="Check theme.json page.format and orientation."))
+            text = page.get_text().strip()
+            has_images = bool(page.get_images(full=True))
+            has_drawings = bool(page.get_drawings())
+            if not text and not has_images and not has_drawings:
+                if number + 1 not in odd_starts:
+                    issues.append(issue("blank_page", f"Page {number} is blank.",
+                                        hint="Remove the empty section or fill it."))
+            elif len(_normalize(text)) < 15 and not has_images and not has_drawings:
+                issues.append(issue("near_empty_page", f"Page {number} carries almost no content."))
+            else:
+                images = page.get_image_info()
+                covered = sum(max(0.0, i["bbox"][2] - i["bbox"][0]) * max(0.0, i["bbox"][3] - i["bbox"][1]) for i in images)
+                role = section_of_page.get(number, {}).get("role")
+                if images and covered > 0.5 * width_pt * height_pt and not _normalize(text) and role not in ("fullbleed", "cover"):
+                    issues.append(issue("image_only_page",
+                                        f"Page {number} is image-only; its content is not selectable text."))
+
+        # -- fonts --------------------------------------------------------
+        type3_pages: set[int] = set()
+        not_embedded: list[str] = []
+        for number, page in enumerate(doc, start=1):
+            for font in page.get_fonts(full=True):
+                ext, ftype, basefont = font[1], font[2], font[3]
+                if ftype == "Type3":
+                    type3_pages.add(number)
+                elif ext == "n/a":
+                    not_embedded.append(f"p{number}:{basefont or '?'}")
+        if type3_pages:
+            record = issue(
+                "font_type3",
+                f"Type 3 fallback fonts appear on {len(type3_pages)} page(s): "
+                f"{', '.join(str(p) for p in sorted(type3_pages)[:MAX_REPORTED])}.",
+                hint="A variable or restricted font was used. Switch the stack to a static font "
+                     "(for example SimSun, Microsoft YaHei or DengXian) so text embeds as a real subset.")
+            record["severity"] = "warning"  # advisory: text stays extractable, publishing is not blocked
+            issues.append(record)
+        if not_embedded:
+            issues.append(issue("font_not_embedded",
+                                f"Fonts are not embedded: {', '.join(not_embedded[:MAX_REPORTED])}."))
+
+        # -- real text on mapped pages -----------------------------------
+        page_text = [_normalize(page.get_text()) for page in doc]
+        for heading in manifest["headings"]:
+            page = page_map.get(heading["id"])
+            if page and _normalize(heading["text"]) not in page_text[page - 1]:
+                issues.append(issue("heading_text_missing",
+                                    f"Heading '{heading['text']}' is not extractable on page {page}.",
+                                    section=heading["section"],
+                                    hint="The heading may be rendered as an image or clipped."))
+
+        # -- outline -------------------------------------------------------
+        actual_outline = [list(row) for row in doc.get_toc()]
+        if actual_outline != expected_outline:
+            detail = next(
+                (f"expected {e} but found {a}" for e, a in zip(expected_outline, actual_outline) if e != a),
+                f"expected {len(expected_outline)} entries but found {len(actual_outline)}",
+            )
+            issues.append(issue("outline_mismatch", f"The bookmark outline differs from the plan: {detail}."))
+
+        # -- links ---------------------------------------------------------
+        names = doc.resolve_names()
+        toc_ids = {entry["id"] for entry in manifest["toc"]}
+        toc_pages = {page_map[s["id"]] for s in sections if s["role"] == "toc" and s["id"] in page_map}
+        toc_links = 0
+        for number, page in enumerate(doc, start=1):
+            for link in page.get_links():
+                kind = link.get("kind")
+                if kind in (fitz.LINK_GOTO, fitz.LINK_NAMED):
+                    target = link.get("page")
+                    name = link.get("nameddest")
+                    if name and (target is None or target < 0):
+                        resolved = names.get(name)
+                        target = resolved.get("page") if isinstance(resolved, dict) else None
+                    if target is None or not 0 <= int(target) < pages:
+                        issues.append(issue("broken_internal_link",
+                                            f"Internal link on page {number} does not resolve to a page."))
+                    elif number in toc_pages and name in toc_ids:
+                        toc_links += 1
+                        if int(target) + 1 != page_map.get(name):
+                            issues.append(issue("toc_link_mismatch",
+                                                f"Table-of-contents link '{name}' points to page {int(target) + 1}, "
+                                                f"but the heading is on page {page_map.get(name)}."))
+                elif kind == fitz.LINK_URI:
+                    uri = str(link.get("uri") or "")
+                    if not re.match(r"^(https://|mailto:|tel:)", uri):
+                        issues.append(issue("unusual_link_scheme", f"Link on page {number} uses '{uri[:60]}'.",
+                                            hint="Use https://, mailto: or tel: links."))
+        if toc_pages and manifest.get("toc_page_numbers") and toc_links < len(toc_ids):
+            issues.append(issue("toc_links_missing",
+                                f"The table of contents exposes {toc_links} working links for {len(toc_ids)} entries."))
+
+        # -- page labels and metadata -------------------------------------
+        for number in range(1, pages + 1):
+            expected = labels[number - 1] if number - 1 < len(labels) else ""
+            if not expected:
+                continue
+            actual = doc[number - 1].get_label()
+            if actual != expected:
+                issues.append(issue("page_label_mismatch",
+                                    f"Page {number} is labelled '{actual}', expected '{expected}'."))
+        if not str(doc.metadata.get("title") or "").strip():
+            issues.append(issue("metadata_title_missing", "The PDF has no title metadata."))
+        catalog = doc.pdf_catalog()
+        if doc.xref_get_key(catalog, "Lang")[0] == "null":
+            issues.append(issue("metadata_lang_missing", "The PDF catalog has no /Lang entry."))
+        if doc.xref_get_key(catalog, "StructTreeRoot")[0] == "null":
+            issues.append(issue("not_tagged", "The PDF has no structure tree; it is not tagged."))
+        if pdf_path.stat().st_size > 40 * 1024 * 1024:
+            issues.append(issue("file_size_large", f"The PDF is {pdf_path.stat().st_size / 1048576:.1f} MB."))
+
+        # -- safe area -----------------------------------------------------
+        for number, page in enumerate(doc, start=1):
+            section = section_of_page.get(number, {})
+            if section.get("role") in ("cover", "fullbleed"):
+                continue
+            images = page.get_image_info()
+            edge_image = any(
+                info["bbox"][0] < 6 or info["bbox"][2] > width_pt - 6
+                or info["bbox"][1] < 6 or info["bbox"][3] > height_pt - 6
+                for info in images
+            )
+            severity = "warning" if edge_image else "error"
+            for block in page.get_text("blocks"):
+                x0, y0, x1, y1, text = block[0], block[1], block[2], block[3], block[4]
+                if not str(text).strip():
+                    continue
+                header_base = margin["top"] * MM_TO_PT / 2
+                footer_base = height_pt - margin["bottom"] * MM_TO_PT / 2
+                if y1 <= top - 2 and y0 >= header_base - 14 and y1 <= header_base + 6:
+                    continue  # running header band
+                if y0 >= bottom + 2 and y0 >= footer_base - 14 and y1 <= footer_base + 6:
+                    continue  # running footer band
+                problems = []
+                if x0 < left - 1.5 or x1 > right + 1.5:
+                    problems.append("horizontal")
+                if y0 < top - 1.5 or y1 > bottom + 1.5:
+                    problems.append("vertical")
+                if problems:
+                    record = issue("text_outside_margins",
+                                   f"Text on page {number} crosses the {', '.join(problems)} page margin.",
+                                   hint="A bleed image can justify a warning; otherwise fix the overflowing block.")
+                    record["severity"] = severity
+                    issues.append(record)
+
+        # -- suspected widows and orphans ----------------------------------
+        for number in range(1, pages):
+            previous = _flow_blocks(doc[number - 1], top, bottom)
+            following = _flow_blocks(doc[number], top, bottom)
+            if not previous or not following:
+                continue
+            last, first = previous[-1], following[0]
+            if abs(last["size"] - first["size"]) > 0.6 or abs(last["x0"] - first["x0"]) > 2:
+                continue
+            if last["lines"] >= 2 and first["lines"] == 1 and first["y0"] < top + 12:
+                issues.append(issue("suspected_widow",
+                                    f"Page {number + 1} may start with a paragraph's last line alone.",
+                                    hint="Tighten or expand the preceding paragraph, or set section break to none."))
+            if last["lines"] == 1 and first["lines"] >= 2 and last["y1"] > bottom - 12:
+                issues.append(issue("suspected_orphan",
+                                    f"Page {number} may end with a paragraph's first line alone.",
+                                    hint="Tighten the paragraph or move the following block."))
+    finally:
+        doc.close()
+    return issues

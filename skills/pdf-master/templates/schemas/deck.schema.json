@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pdf-master deck workspace",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "name",
+    "summary",
+    "kind"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pdf-master-deck/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,40}$"
+    },
+    "name": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "report",
+        "proposal",
+        "whitepaper",
+        "manual",
+        "brief"
+      ]
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tokens": {
+      "type": "object",
+      "description": "Document-type defaults: numbering, page_labels, toc, outline, running."
+    },
+    "sections": {
+      "type": "array",
+      "description": "Intended section roster in document order.",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "role",
+          "title"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

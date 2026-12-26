@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__PROJECT__ · 审阅预览</title>
+<style>
+__CSS__
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="dot" aria-hidden="true"></span>
+    <h1>__PROJECT__ <span class="sub">· 审阅预览</span></h1>
+  </div>
+  <div class="topmeta">
+    <span class="counter">第 <b id="counterCurrent">1</b> / <b id="counterTotal">__PAGES__</b> 页</span>
+    __DRAFT_LINK__
+  </div>
+</header>
+<main class="layout">
+  <section class="viewer" aria-label="页面预览">
+    <div class="toolbar">
+      <button type="button" id="prevBtn" class="btn">‹ 上一页</button>
+      <label class="jump">跳到 <input id="pageInput" type="number" min="1"__PAGES_MAX_ATTR__ value="1" inputmode="numeric"> 页</label>
+      <button type="button" id="nextBtn" class="btn">下一页 ›</button>
+      <span class="spacer"></span>
+      <span class="hint">只读预览：批注不会改动文档</span>
+    </div>
+    <div class="stage" id="stage">
+      __PAGE_IMG__
+      __EMPTY_HINT__
+    </div>
+  </section>
+  <aside class="panel" aria-label="批注">
+    <h2>添加批注</h2>
+    <form id="annotForm" novalidate>
+      <div class="row">
+        <label class="field"><span class="field-label">页码</span>
+          <input id="fPage" name="page" type="number" min="1"__PAGES_MAX_ATTR__ value="1" required>
+        </label>
+        <label class="field"><span class="field-label">类型</span>
+          <select id="fKind" name="kind">
+__KIND_OPTIONS__
+          </select>
+        </label>
+      </div>
+      <label class="field"><span class="field-label">所属章节</span>
+        <select id="fSection" name="section">
+__SECTION_OPTIONS__
+        </select>
+      </label>
+      <label class="field"><span class="field-label">批注内容 <span class="count"><span id="noteCount">0</span>/2000</span></span>
+        <textarea id="fNote" name="note" rows="4" maxlength="2000" placeholder="例如：第二段数字与来源表不一致，应改为 12.4%。" required></textarea>
+      </label>
+      <button type="submit" id="submitBtn" class="btn primary">提交批注</button>
+      <p id="formMsg" class="msg" role="status" aria-live="polite"></p>
+      <noscript><p class="msg err">需要启用 JavaScript 才能翻页和提交批注。</p></noscript>
+    </form>
+    <h2>待处理批注 <span class="badge" id="pendingCount">__PENDING_COUNT__</span></h2>
+    <ul id="pendingList" class="pending">
+__PENDING_ITEMS__
+    </ul>
+    <p class="footnote">批注以 JSON 行追加保存到 <code>live_preview/annotations.jsonl</code>；由 agent 运行 <code>check_annotations.py</code> 读取后修改 <code>content/</code>。</p>
+  </aside>
+</main>
+<script>
+__JS__
+</script>
+</body>
+</html>
