@@ -13,6 +13,13 @@ venv/
 projects/*
 !projects/README.md
 
+# Local rebuilds of the published examples
+examples/*/build/
+examples/*/validation/
+examples/*/exports/
+examples/*/backup/
+examples/*/live_preview/
+
 # Personal template library
 skills/pdf-master/templates/local/
 

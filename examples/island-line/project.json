@@ -1,0 +1,36 @@
+{
+  "schema": "pdf-master-project/1",
+  "name": "island-line",
+  "slug": "island-line",
+  "created": "2026-12-28T16:58:00+08:00",
+  "mode": "quick",
+  "page": {
+    "format": "A4"
+  },
+  "document": {
+    "title": "Island Line",
+    "subtitle": "",
+    "author": "North Sound Ferries",
+    "date": "2025-12-31",
+    "version": "No. 01",
+    "confidentiality": "",
+    "language": "en",
+    "subject": "A fictional year on the North Sound ferry",
+    "keywords": []
+  },
+  "templates": {
+    "style": null,
+    "layout": null,
+    "brand": null,
+    "deck": null
+  },
+  "confirmation": {
+    "surface": "none",
+    "stage1": null,
+    "stage2": null
+  },
+  "assets": {
+    "cover_image": "assets/crossing.jpg",
+    "cover_alt": "A ferry trails a white wake between wooded islands under a red sun."
+  }
+}

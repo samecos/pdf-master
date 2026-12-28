@@ -1,0 +1,109 @@
+{
+  "page": {
+    "format": "A4",
+    "orientation": "portrait",
+    "margin": {
+      "top": 22,
+      "right": 18,
+      "bottom": 20,
+      "left": 18
+    },
+    "gutter": 0
+  },
+  "typography": {
+    "body": {
+      "family": "\"Times New Roman\", \"Liberation Serif\", serif",
+      "size": 12,
+      "line_height": 1.7,
+      "align": "left"
+    },
+    "heading": {
+      "family": "\"Times New Roman\", \"Liberation Serif\", serif",
+      "weight": 400
+    },
+    "mono": {
+      "family": "Arial, \"Liberation Sans\", DengXian, \"PingFang SC\", \"Noto Sans CJK SC\", sans-serif",
+      "size": 9
+    },
+    "scale": {
+      "h1": 46,
+      "h2": 23,
+      "h3": 14,
+      "h4": 12,
+      "small": 10,
+      "caption": 9,
+      "kicker": 9,
+      "lead": 16,
+      "cover": 96
+    }
+  },
+  "color": {
+    "ink": "#082F39",
+    "ink_muted": "#415C61",
+    "accent": "#BB3B18",
+    "accent_2": "#286460",
+    "surface": "#FFFCF5",
+    "surface_alt": "#F4F0E6",
+    "rule": "#B8C5BC",
+    "link": "#094B56",
+    "on_accent": "#FFFFFF",
+    "warn": "#8A5A00",
+    "risk": "#A43122",
+    "ok": "#0B6E55"
+  },
+  "spacing": {
+    "unit": 4,
+    "paragraph": 4,
+    "block": 7,
+    "section": 12
+  },
+  "numbering": {
+    "chapter": "decimal",
+    "figure": "decimal",
+    "table": "decimal"
+  },
+  "running": {
+    "font": "Arial",
+    "size": 8,
+    "color": "#415C61",
+    "header_left": "{document.author}",
+    "header_right": "{document.version}",
+    "footer_left": "{document.title}   /   {section.title}",
+    "footer_center": "",
+    "footer_right": "{page_label}",
+    "rule": true,
+    "mirror": false
+  },
+  "page_labels": [
+    {
+      "role": "toc",
+      "style": "r"
+    },
+    {
+      "role": "chapter",
+      "style": "D",
+      "start": 1
+    }
+  ],
+  "toc": {
+    "depth": 2,
+    "leader": true
+  },
+  "outline": {
+    "depth": 3,
+    "exclude_roles": [
+      "cover",
+      "colophon"
+    ]
+  },
+  "figures": {
+    "caption": "below",
+    "min_dpi": 150
+  },
+  "cover": {
+    "background": "#FEE6BB",
+    "ink": "#082F39",
+    "pad_x": 0,
+    "pad_y": 0
+  }
+}

@@ -1,0 +1,66 @@
+/* Keep the square plate at the foot of the sheet, beneath the masthead. */
+.cover-inner { justify-content: flex-start; }
+.cover-top, .cover-bottom { margin: 0 var(--margin-left); }
+.cover-top { padding-top: var(--space-section); }
+.cover-figure { order: 1; margin: auto 0 0; }
+.cover-image { max-height: none; }
+.cover-rule { display: none; }
+.cover-bottom {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.section-title.cover-title {
+  width: 100%;
+  font-size: var(--fs-cover);
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+  border-bottom: 1pt solid;
+  margin: 0 0 var(--space-unit);
+  padding-bottom: var(--space-unit);
+}
+.cover-subtitle { margin: 0; font-style: italic; opacity: 1; }
+.cover-meta { font: var(--fs-small) var(--font-mono); opacity: 1; }
+
+/* Running section numbers and captions share the small sans face. */
+.cover-kicker, .section-number, .section-kicker, .caption {
+  font: bold var(--fs-kicker) var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.section-number, .section-kicker { display: inline-block; }
+.section-number { padding-right: 1em; margin-right: 1em; border-right: 1pt solid; }
+.section-header { padding: 0; border: none; }
+.section-title, h2, .kpi-value { letter-spacing: -0.03em; line-height: 1.1; }
+h2 { margin-top: var(--space-block); }
+figure.figure img { width: 100%; }
+.columns { margin-top: var(--space-unit); }
+figure.figure figcaption, .source, .note, .kpi-label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  line-height: 1.55;
+}
+.note { border-top: 0.75pt solid var(--color-rule); padding-top: var(--space-unit); }
+.kpi-row { margin: var(--space-section) 0; }
+.kpi-value { color: var(--color-accent); }
+.kpi-label { margin-top: var(--space-unit); }
+.toc-level-1 > a {
+  border-top: 0.75pt solid var(--color-ink);
+  margin-top: var(--space-block);
+  font-size: var(--fs-h2);
+  letter-spacing: -0.025em;
+}
+.toc-level-2 > a { font-size: var(--fs-body); padding-left: 0; }
+.toc-page { color: var(--color-accent); }
+blockquote.pull {
+  margin: calc(2 * var(--space-section)) 0 var(--space-section);
+  padding: var(--space-block) 0;
+  border: solid var(--color-accent);
+  border-width: 1pt 0;
+  font: italic calc(var(--fs-lead) * 1.6) / 1.2 var(--font-heading);
+  letter-spacing: -0.02em;
+  color: var(--color-ink);
+}
+blockquote.pull p { margin: 0; }

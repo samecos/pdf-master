@@ -1,50 +1,87 @@
-> 本文件是英文原件 [README.md](README.md) 的同步中文翻译；英文版本为权威版本，如中英文不一致，以英文原文为准。
+> 本文是 [README.md](README.md) 的同步中文翻译，以英文版为准。
 
 # pdf-master
 
-**面向 AI 智能体及其人类协作者的 PDF 生产工作流。**
+[English](README.md) · [快速开始](#快速开始) · [示例](#示例) · [文档](#文档)
 
-pdf-master 是一个“技能”（skill）：一组契约、提示词与确定性的命令行工具，把任何支持智能体的运行环境（Claude Code、MCode、Codex、CI 任务等）中的智能体变成可靠的文档生产者。智能体负责推理并撰写内容；工具负责构建、渲染、检查与发布；人类在固定关卡上做决定。最终产物是一份真正的 PDF——文本可选、可搜索，字体已嵌入，带书签、可用的目录与页码——以及背后可编辑的工程。
+**让 AI 智能体把笔记、表格和文档做成可搜索的 PDF。** 智能体撰写报告，本地工具检查版面，导出带标签、书签和可跳转目录的 PDF。后续可直接修改 Markdown 源文件和主题。
 
-[English](README.md) · [项目定位](docs/zh/project-positioning.md) · [技术设计](docs/zh/technical-design.md) · [能力映射](docs/zh/html-pdf-mapping.md)
+[![《Island Line》年报的渡轮插画封面、双栏图文章节和月度客流图表](docs/images/island-line-spread.jpg)](examples/island-line/island-line.pdf)
 
-## 为什么
-
-大多数“AI 生成 PDF”的路径只通向两个结果：一页谁也搜不了、改不了的截图，或是一份没有结构、没有关卡、无法续做的 HTML 转 PDF 产物。pdf-master 采用生产流水线式的纪律：
-
-- **受约束的中间语言。** 作者写 Markdown，加一套封闭的组件词汇表。不允许内联样式、原始颜色和网络资源。主题负责外观，内容负责含义。
-- **机械性环节交给确定性工具，而不是提示词。** 构建、页码映射、书签、页面标签、检查与发布都是脚本，带回执 JSON 与稳定的退出码。
-- **带证据的关卡。** 静态契约检查、浏览器实测的版面检查和针对渲染后 PDF 的检查在同一条命令中运行。发布环节会拒绝失败或已过期的报告。
-- **状态存于文件。** 项目目录让之后的任何会话都能从 `project.json`、内容、报告与审计日志继续。
-- **诚实的边界。** PDF 里包含什么、不包含什么，都会被测量并记录下来。
-
-## 你会得到什么
-
-| | |
-|---|---|
-| **路线** | 生成 PDF（默认快速模式，按需引导模式）· 创建模板 |
-| **配置档** | `beautify-pdf`（文字 1:1，重新设计）· `image-to-pdf`（把页面图像重建为真实文本）· `edit-native-pdf`（编辑现有 PDF，不重新渲染） |
-| **模板** | 6 种风格 · 1 种版式 · 3 个品牌 · 4 种文档类型，可作为相互独立的层组合 |
-| **工具** | 项目生命周期、素材导入、构建、渲染、三级检查、预览、发布、图表、保源编辑、可选浏览器预览 |
-| **输出** | 带标签的 PDF，含书签、目录、页面标签、页眉页脚、元数据与交付回执 |
+[打开 4 页 PDF](examples/island-line/island-line.pdf) · [查看源文件](examples/island-line/) · [查看图表数据](examples/island-line/assets/charts/boardings.json)
 
 ## 快速开始
 
-```bash
-pip install -r requirements.txt          # plus Chrome, Edge or a Playwright Chromium
+准备好 Python 3.10 或更高版本，然后把仓库克隆到本地。
 
-python skills/pdf-master/scripts/pdf_project.py doctor --json
-python skills/pdf-master/scripts/pdf_project.py init demo --quick-generate --json
-# init prints the project path, for example projects/demo_A4_20261226; use that path below
-python skills/pdf-master/scripts/pdf_project.py meta <project> --set title="季度评估报告"
-# author sections under <project>/content/
-python skills/pdf-master/scripts/pdf_project.py quick-verify <project> --json
-python skills/pdf-master/scripts/render_pdf.py <project> --publish-draft --json
+```bash
+git clone https://github.com/samecos/pdf-master.git
 ```
 
-在智能体运行环境中，把智能体指向 [`AGENTS.md`](AGENTS.md)；它会读取 [`SKILL.md`](skills/pdf-master/SKILL.md)，选择路线并按其执行。
+### 首次安装
 
-一个已完成的示例位于 [`examples/evaluation-report/`](examples/evaluation-report/)。
+在 `pdf-master` 文件夹下打开终端。如果系统使用 `python3`，请替换命令中的 `python`。
+
+```bash
+python -m pip install -r requirements.txt
+python skills/pdf-master/scripts/pdf_project.py doctor --json
+```
+
+检查输出中是否有 `"ok": true`，以及 `browser.resolved` 是否找到了浏览器。如果没有 Chrome、Edge 或 Chromium，运行 `python -m playwright install chromium` 后重新检查。[配置虚拟环境](docs/zh/getting-started.md#1-安装与检查) · [常见问题](docs/zh/faq.md)
+
+下面两种方式任选一种，都附有示例数据。
+
+### 用智能体写一份新报告
+
+在 Codex、Claude Code 或其他能执行本地命令的智能体中打开仓库。让智能体使用刚才的 Python 环境，发送下面这段话。
+
+> 先读 AGENTS.md，用 pdf-master 做一份简短的渡轮客流报告。1 至 12 月的模拟客流量依次为 3、4、5、7、9、12、16、17、11、7、5、4，单位为千人次。请画出月度客流图，计算 6 至 8 月占全年的比例。校验并导出 PDF，告诉我文件路径。
+
+可以对照[原始数据](examples/island-line/assets/charts/boardings.json)检查结果。全年共 10 万人次，6 至 8 月占 45%。写自己的报告时，把数字换成文件路径和想回答的问题。如果想先看提纲，加一句「等我确认提纲后再写正文」。
+
+### 用命令行复现《Island Line》
+
+下面的命令使用仓库里的正文、插画和图表生成上方年报，无需智能体或 API 密钥。
+
+```bash
+python skills/pdf-master/scripts/pdf_project.py quick-verify examples/island-line
+```
+
+如果出现 `running_font_missing`，请[换用已安装的字体](docs/zh/getting-started.md#1-安装与检查)。看到 `Status: passed` 后，打开 `examples/island-line/build/draft.pdf` 检查版面，确认后执行导出命令。
+
+```bash
+python skills/pdf-master/scripts/render_pdf.py examples/island-line --publish-draft
+```
+
+成品在 **`examples/island-line/exports/island-line.pdf`**。试着修改[航线章节](examples/island-line/content/10-crossing.md)，再运行上面两条命令。想从空白项目开始，可以跟着[三文件入门教程](docs/zh/getting-started.md)操作。
+
+## 示例
+
+### 中文评估报告
+
+[![中文评估报告中的执行摘要、关键指标和流程图](docs/images/evaluation-report-spread.jpg)](examples/evaluation-report/evaluation-report.pdf)
+
+[打开 9 页 PDF](examples/evaluation-report/evaluation-report.pdf) · [查看源文件](examples/evaluation-report/) · [对比六种排版风格](examples/style-covers.png)
+
+### 在浏览器里审阅草稿
+
+校验《Island Line》后，可以打开本地预览，按页批注或提出换图请求。智能体可以根据反馈修改源文件。
+
+```bash
+python skills/pdf-master/scripts/preview_server.py examples/island-line
+```
+
+![本地审阅界面，左侧选中第 3 页的灯塔插画，右侧正在填写图注修改意见](docs/images/island-review.jpg)
+
+## 还能做什么
+
+| 任务 | 使用方式 |
+|---|---|
+| 撰写报告 | 默认快速模式一次完成。引导模式支持先确认方案。 |
+| 重新排版 | `beautify-pdf` 保留原文和顺序，重新设计版面。 |
+| 重建扫描件 | `image-to-pdf` 通过具备视觉能力的智能体将页面还原为可搜索的文本。 |
+| 保留原版面编辑 | `edit-native-pdf` 可添加书签、页码或水印，无需重新渲染页面，结果另存为新文件。 |
+| 复用设计 | 组合 6 种风格、1 种版式、3 个品牌和 4 种文档类型，也可以创建自己的模板。 |
 
 ## 工作原理
 
@@ -61,12 +98,12 @@ content/ (Markdown + components)   theme/ (tokens, CSS layers, shells)
                  publish    → exports/<slug>.pdf + SHA-256 receipt + backup
 ```
 
-每一步都是一条带回执的命令。`build/`、`validation/` 或 `exports/` 下的任何内容都不可手工编辑。
+用 Markdown 和[组件](skills/pdf-master/references/components.md)写正文，样式统一交给主题。每条命令都有回执。只有当前文件通过校验才可导出。校验失败时修改源文件再构建，`build/`、`validation/` 和 `exports/` 交给工具维护。
 
 ## 项目结构
 
 ```
-projects/<name>_<date>/
+projects/<name>_<format>_<date>/
   project.json     document metadata, mode, applied templates
   content/         authored sections (the source of truth)
   theme/           theme.json tokens, CSS layers, section shells
@@ -77,24 +114,26 @@ projects/<name>_<date>/
   exports/         the published PDF and its delivery receipt
 ```
 
-## 诚实的边界
+## 使用限制
 
-- 需要 Chromium 系列浏览器；没有纯 Python 渲染器。
-- 可变字体会降级为 Type 3 轮廓；请使用静态字体（检查器会给出警告）。
+- 渲染需要 Chromium 系列浏览器。
+- 建议使用静态字体。可变字体降级为 Type 3 轮廓时，检查器会给出警告。
 - 带标签的输出并未按 PDF/UA 验证，页眉页脚是结构树之外的真实文本。
 - PDF/A、PDF/X、表单字段、JavaScript 与嵌入式媒体不在范围内。
-- 公式是矢量路径，不是可选文本。
-- 重建页面的编辑（合并、拆分、重排）会丢弃原文件的标签结构；编辑工具会明确说明。
+- 公式以矢量路径呈现，无法作为文本选取。
+- 合并、拆分或重排页面会丢弃原文件的标签结构。编辑工具会提示这一变化。
 
 完整表格见 [`docs/zh/html-pdf-mapping.md`](docs/zh/html-pdf-mapping.md)。
 
 ## 环境要求
 
 Python 3.10+ 以及 [`skills/pdf-master/requirements.txt`](skills/pdf-master/requirements.txt) 中的依赖包。
-浏览器的解析顺序为：`$PDF_MASTER_CHROMIUM`、Playwright 自带的 Chromium、已安装的 Chrome、已安装的 Edge、Playwright 缓存中的任意 Chromium。
+渲染工具依次检查 `$PDF_MASTER_CHROMIUM`、Playwright 自带的 Chromium、已安装的 Chrome、已安装的 Edge 和 Playwright 缓存中的任意 Chromium。
 `pdf_project.py doctor` 会报告找到的结果。
 
 ## 文档
+
+[入门教程](docs/zh/getting-started.md) · [常见问题](docs/zh/faq.md) · [项目定位](docs/zh/project-positioning.md) · [技术设计](docs/zh/technical-design.md) · [能力映射](docs/zh/html-pdf-mapping.md)
 
 | 位置 | 内容 |
 |---|---|
