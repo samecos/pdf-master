@@ -6,19 +6,63 @@ lock leaves unrestricted.
 
 ## Executor Reference Bundle
 
-Before the first section file, load in parallel:
+Single owner for which files and leaves the Executor loads in Quick Mode, Guided
+Mode and resumed or compacted sessions. Route and stage documents link here instead
+of restating bundle lists.
+
+**Core bundle (load before the first section, and again on resume)**:
 
 - [`shared-standards.md`](./shared-standards.md) — the content contract.
 - [`components.md`](./components.md) — the component map; run
   `python3 "${SKILL_DIR}/scripts/pdf_project.py" components --json` for exact markup.
+- `theme/theme.json` — the project's current token values (palette, typography,
+  geometry, numbering); read it so you build on current tokens rather than guesses.
 - [`page-formats.md`](./page-formats.md) only when the page format is not A4.
-- The selected mode leaf and style leaf from `modes/_index.md` and
-  `visual-styles/_index.md` (one lead style, at most one complementary style).
 - [`executor-figures.md`](./executor-figures.md) when the document needs charts,
   formulas or sourced images.
 
 Load nothing else up front. `plan-core.md` loads only for a planned outline;
 `visual-review.md` loads only at the review gate.
+
+**Conditional Guided Mode inputs** (Guided Mode only — never create them in Quick Mode):
+
+- Read `spec_lock.md` at the start of every authoring or resume pass (read
+  `design_spec.md` when a locked value's rationale is needed). Never hand-edit the lock.
+- When `spec_lock.md` has a non-empty `## applied_layers` section (or
+  `pdf_project.py info "<project>" --json` lists `templates` entries), read each
+  installed workspace's `README.md` once under its `root` from `applied_layers`, and
+  run `python3 "${SKILL_DIR}/scripts/pdf_project.py" theme-spec "<project>" --json`
+  before touching theme CSS. Treat every `fixed_tokens` entry and `installed` file
+  under `applied_layers` as template-fixed: never hand-edit an `installed` file or
+  override a fixed token to fight the template's motif (writer matrix:
+  [`artifact-ownership.md`](./artifact-ownership.md)); tokens not listed as fixed
+  and `theme/overrides.css` remain yours within the template's intent.
+
+**Mode and style leaf selection and resume rule** (single predicate for every mode):
+
+- **Lock names a preset id** — if `III.Mode` is a built-in id in `modes/_index.md`,
+  read `modes/<id>.md`; if `III.Visual Style` is a built-in id in
+  `visual-styles/_index.md`, read `visual-styles/<id>.md`. Read only those leaves.
+- **Lock specifies `custom`** — when `III.Mode` or `III.Visual Style` is `custom` or
+  starts with `custom:`, follow the locked value plus `III.Mode Notes` /
+  `III.Style Notes` behaviour text and do not bind a preset leaf for that dimension.
+- **Dimension is unrestricted** (`Mode` or `Visual Style` is listed in
+  `## unrestricted`, or Quick Mode where no lock exists):
+  - *First pass* (no finished section files yet): choose one mode leaf from
+    `modes/_index.md` and one lead style leaf from `visual-styles/_index.md`, read
+    only those leaves (a complementary style, if any, follows §2.4) and state one
+    concrete visual identity sentence in active context. If a style workspace is
+    already installed under `applied_layers`, its `README.md`, `style.css` and
+    tokens govern appearance — use leaves for craft intent, not to replace it.
+  - *Resume, cross-session or post-compaction continuation*: never re-choose a new
+    look from scratch. Read `theme/theme.json` (or run `theme-spec --json`), each
+    installed workspace's `README.md` when layers are active, and 1–2 completed
+    `content/` section files (prefer an ordinary chapter with its opener, tables
+    or figures). Identify the established lead style and mode from their heading
+    structure, components, caption and quote treatment, read that same leaf to
+    restore its craft rules, and continue with the same chapter-header motif,
+    palette, font stacks and component vocabulary. Re-select from `_index.md` only
+    when neither finished content nor theme/template clues exist.
 
 ## 1. Working Model
 
@@ -37,6 +81,14 @@ Write files under `<project>/content/`. One section per file. Keep a chapter in 
 file unless it is long enough that a reader would want to navigate by file; then
 split at level-2 boundaries and give the continuation `break: none`.
 
+Theme edits go through `theme/theme.json` tokens or `theme/overrides.css`. Before
+writing any theme CSS, run `python3 "${SKILL_DIR}/scripts/pdf_project.py" theme-spec
+"<project>" --json` and use only the `css_variables` names and `shells` class hooks
+it returns (never guess names such as `--space-paragraph` or `--color-ink_muted`).
+For who writes each `theme/` file and what `template_tool.py apply` overwrites on
+re-apply, follow [`artifact-ownership.md`](./artifact-ownership.md): put local
+overrides in `theme/overrides.css` and reusable looks into Create Template.
+
 Typical order for a long-form document:
 
 ```
@@ -53,7 +105,7 @@ Typical order for a long-form document:
 
 ```markdown
 ---
-subtitle: 一句话说明本章要回答的问题
+subtitle: 交付周期缩短主要来自需求冻结前置
 kicker: 现状
 ---
 
@@ -106,6 +158,19 @@ the role and the tokens. Do not hand-number chapters or write "第 X 页".
 - Keep one background polarity across ordinary content pages. Reserve `variant: dark`
   or a full-bleed page for structural anchors.
 - Charts and tables follow the tokens. Do not introduce a colour that is not a token.
+- **Complementary style means local treatment borrowing** (single owner for this
+  rule). One document uses one `theme.json` global token set and one motif system;
+  workspace combination and replacement boundaries belong to
+  [`routing.md`](../workflows/routing.md) §6 and
+  [`apply-template-workspace.md`](../workflows/stages/apply-template-workspace.md).
+  Never implement a complementary style by applying two `style` workspaces,
+  concatenating two `style.css` files or creating a second palette. Borrow only
+  local craft treatments — component roles, density and rhythm (for example a
+  tighter table rhythm and caveat callouts in an appendix of a narrative report,
+  with at most one borrowed treatment direction). When a local colour, spacing or
+  type adjustment is genuinely needed, write it only in `theme/overrides.css`
+  scoped to a local subtree selector (section hooks in `shared-standards.md` §4)
+  using `var(--…)` variables, never hex.
 
 ## 3. Writing Rules
 
@@ -152,6 +217,9 @@ the role and the tokens. Do not hand-number chapters or write "第 X 页".
 ## 6. What the Executor Must Not Do
 
 - Hand-edit `build/document.html`, `build/manifest.json` or any PDF under `build/`.
+- Hand-edit template-installed files or override `applied_layers` fixed tokens, or
+  put local CSS anywhere outside `theme/overrides.css` (see
+  [`artifact-ownership.md`](./artifact-ownership.md)).
 - Add a `style` attribute, a raw colour or an unregistered class to make something
   look right.
 - Reference a network image or a font from a URL.

@@ -7,7 +7,9 @@ current working directory, so commands work from any harness.
 
 from __future__ import annotations
 
+import json
 import os
+from functools import lru_cache
 from pathlib import Path
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -50,3 +52,16 @@ def package_path(*parts: str) -> Path:
 def posix(path: Path | str) -> str:
     """Return a forward-slash string for receipts and manifests."""
     return str(path).replace("\\", "/")
+
+
+@lru_cache(maxsize=1)
+def builtin_style_ids() -> tuple[str, ...]:
+    """Return built-in style preset ids from styles_index.json (index order)."""
+    path = TEMPLATES_DIR / "styles" / "styles_index.json"
+    if not path.is_file():
+        return ()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    return tuple(str(entry["id"]) for entry in data.get("entries", []) if entry.get("id"))

@@ -35,6 +35,7 @@ from pdfm.console import emit  # noqa: E402
 from pdfm.errors import fail  # noqa: E402
 from pdfm.paths import TEMPLATES_DIR, posix  # noqa: E402
 from pdfm.project import load  # noqa: E402
+from pdfm.theme_spec import SAMPLE_CONTEXT  # noqa: E402
 
 TOOL = "template_tool.py"
 KINDS = ("style", "layout", "brand", "deck")
@@ -63,12 +64,6 @@ REQUIRED = {
     "layout": ("id", "name", "summary"),
     "brand": ("id", "name", "summary"),
     "deck": ("id", "name", "summary", "kind"),
-}
-SAMPLE_CONTEXT = {
-    "id": "sec-00", "role": "chapter", "title": "示例标题", "subtitle": "示例副标题", "kicker": "示例眉标",
-    "number": "第一章", "body": "<p>正文</p>", "toc": '<nav class="toc"></nav>', "meta_line": "作者 · 2026-01-01",
-    "document": {"title": "文档", "author": "作者", "date": "2026-01-01", "version": "v1", "confidentiality": ""},
-    "assets": {"logo": ""}, "meta": {},
 }
 
 
@@ -185,6 +180,7 @@ def _del_path(data: dict[str, Any], path: str) -> None:
 def _lint_css(path: Path, allow_hex: bool = False) -> list[str]:
     problems: list[str] = []
     text = path.read_text(encoding="utf-8")
+    clean = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     if "@import" in text:
         problems.append(f"{path.name}: @import is not allowed")
     for url in re.findall(r"url\(\s*['\"]?([^'\")]+)['\"]?\s*\)", text):
@@ -192,6 +188,8 @@ def _lint_css(path: Path, allow_hex: bool = False) -> list[str]:
             problems.append(f"{path.name}: external reference '{url}'")
     if not allow_hex and HEX_RE.search(text):
         problems.append(f"{path.name}: hard-coded colour; use a token variable")
+    if re.search(r"@page\b", clean, re.I):
+        problems.append(f"{path.name}: @page rules are not allowed; page geometry comes from tokens")
     return problems
 
 
@@ -224,9 +222,13 @@ def _validate_shell(path: Path) -> list[str]:
     return problems
 
 
-def validate_workspace(kind: str, root: Path, manifest: dict[str, Any]) -> dict[str, Any]:
+def validate_workspace(kind: str, root: Path, manifest: dict[str, Any],
+                       *, check_dir_name: bool = False) -> dict[str, Any]:
     """Return a validation receipt for one workspace."""
     problems: list[str] = []
+    if check_dir_name and manifest.get("id") != root.name:
+        problems.append(
+            f"manifest id '{manifest.get('id')}' must match workspace directory name '{root.name}'")
     files: list[str] = []
     tokens = manifest.get("tokens", {})
     foreign = sorted(set(tokens) - OWNED_TOKENS[kind])
@@ -716,7 +718,7 @@ def cmd_show(args: argparse.Namespace) -> int:
 
 def cmd_validate(args: argparse.Namespace) -> int:
     kind, root, manifest = resolve_root(args.root, args.kind)
-    validation = validate_workspace(kind, root, manifest)
+    validation = validate_workspace(kind, root, manifest, check_dir_name=True)
     emit({"ok": validation["ok"], **validation}, args.json, human="\n".join(
         [f"{kind} {manifest['id']}: {'valid' if validation['ok'] else 'invalid'}"]
         + [f"  problem: {p}" for p in validation["problems"]]))
@@ -787,9 +789,12 @@ def cmd_reindex(args: argparse.Namespace) -> int:
                 if not workspace.is_dir() or not (workspace / MANIFEST[kind]).is_file():
                     continue
                 manifest = _read_manifest(kind, workspace)
+                if manifest["id"] != workspace.name:
+                    fail("manifest_invalid",
+                         f"{workspace}: manifest id '{manifest['id']}' must match directory name '{workspace.name}'.")
                 entries.append({
                     "id": manifest["id"], "name": manifest["name"], "summary": manifest.get("summary", ""),
-                    "root": f"{KIND_DIR[kind]}/{manifest['id']}",
+                    "root": f"{KIND_DIR[kind]}/{workspace.name}",
                     "version": str(manifest.get("version", "1.0.0")), "tags": manifest.get("tags", []),
                 })
         path = directory / f"{KIND_DIR[kind]}_index.json"

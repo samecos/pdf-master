@@ -111,6 +111,15 @@ def _env() -> Environment:
     return Environment(undefined=StrictUndefined, autoescape=False, trim_blocks=True, lstrip_blocks=True)
 
 
+def section_open_tag(section: Any) -> str:
+    """Return the ``<section ...>`` opening tag emitted by the builder."""
+    return (
+        f'<section class="section section--{section.role}" data-pdfm-section="{section.index}" '
+        f'data-role="{section.role}" data-chrome="{section.chrome}" data-variant="{section.variant}" '
+        f'data-break="{section.break_}">'
+    )
+
+
 def discover(content_dir: Path) -> list[Path]:
     """Return authored section files in filename order."""
     if not content_dir.is_dir():
@@ -958,11 +967,7 @@ def build(
             document=_Slots(document), meta_line=meta_line, assets=_Slots(assets), meta=_Slots(),
         )
         html = _rewrite_paths(_ensure_title(html, section, shell), shell.name, allow_parent=True)
-        rendered.append(
-            f'<section class="section section--{section.role}" data-pdfm-section="{section.index}" '
-            f'data-role="{section.role}" data-chrome="{section.chrome}" data-variant="{section.variant}" '
-            f'data-break="{section.break_}">{html}</section>'
-        )
+        rendered.append(f"{section_open_tag(section)}{html}</section>")
 
     css_parts: list[str] = []
     theme_font_css = _theme_font_face_css(project)

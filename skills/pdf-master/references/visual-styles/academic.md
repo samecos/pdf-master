@@ -6,7 +6,7 @@
 A sober title-and-paper look: Song-style serif body text justified with open leading, bold sans-serif headings (Segoe UI with static Chinese sans-serif bold faces such as Microsoft YaHei), and Kai-style pull quotes framed by hairlines. The palette is black and grey on white, with a muted blue reserved for links and no decorative accent colour. Chapters open with a centred title over a hairline, tables use the classic three-line form, and figures carry centred captions below the image.
 
 ## Composition rules
-- Leave section numbering to the deck or layout; do not add chapter or heading numbers by hand.
+- Chapter numbering comes from the `numbering.chapter` token in `theme/theme.json` (which a `deck` layer may also set; `layout` and `style` do not own it); do not add chapter or heading numbers by hand.
 - Place every figure caption below its image and keep table captions above the table, in small print.
 - Use the three-line table form: strong top and bottom rules, one rule under the header, no row fills or vertical lines.
 - Quote sparingly with the Kai-style pull quote for a key passage from a source or a central claim.

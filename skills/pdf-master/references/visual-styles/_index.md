@@ -15,12 +15,12 @@ A style is a reusable visual direction: type scale, colour roles, surface temper
 
 1. Read the table and shortlist ids whose identity fits the material and the reader.
 2. Open only those leaf files. Never read all leaves and never glob the directory.
-3. Choose **one lead style**. Add **at most one complementary style** with a distinct job (for example `editorial` for the cover and chapter openers, `technical-deepdive` for an appendix). A third only for a genuinely separate task.
-4. A bare style word from the user ("make it executive") is a brief cue, not a template selection. It never resolves to a workspace path.
+3. Choose **one lead style** when doing free design. If a second style helps, keep its role as local treatment borrowing only, as defined by [`executor.md`](../executor.md) §2.4.
+4. What to do with a style phrase or id from the user (vague brief cue vs named built-in preset id resolved through `list --json` to an exact root and installed vs custom brief) is owned by [`routing.md`](../../workflows/routing.md) §6. Always pass an exact root — never a bare id — to `apply`.
 
 ## 2. Anti-Homogenization
 
-Before committing, write one sentence that names this document's positive visual identity: ground polarity, type voice, colour roles, surface temperament, motif. If the sentence could describe any of the six styles, the choice is not yet real — pick again or define the identity in tokens.
+Before committing, state one sentence that names this document's positive visual identity: ground polarity, type voice, colour roles, surface temperament, motif. If the sentence could describe any of the six styles, the choice is not yet real — pick again or define the identity in tokens.
 
 ## 3. Subject-Derived Check
 
@@ -28,4 +28,7 @@ Ask what shape the subject suggests: a regulation reads as a grid, a market shif
 
 ## 4. Applying a Style
 
-Free design: decide in active context and, when the look needs to be repeatable, set tokens in `theme/theme.json`. Exact workspace root supplied by the user: apply it with `template_tool.py apply --style "<root>"`. The style constrains appearance only; geometry, numbering and chrome stay with the layout, deck and brand.
+Branch selection and timing are owned by [`routing.md`](../../workflows/routing.md) §6; execution steps live in [`apply-template-workspace.md`](../../workflows/stages/apply-template-workspace.md).
+
+- **Workspace installed**: `apply --style "<root>"` (with `<root>` taken from `list --json`) installs that style's tokens into `theme/theme.json` and its motif CSS into `theme/style.css`, delivering the full preset look (for example the oversized chapter numeral, heavy header rule and full-width cover bar of `swiss-minimal`). Read the workspace `README.md` and treat `applied_layers` fixed tokens and installed files as fixed. The style constrains appearance only; geometry, numbering and chrome stay with the layout, deck, brand and `theme.json` `numbering` tokens.
+- **Free design (leaf guidance only)**: read only the chosen leaf, decide in active context and set tokens in `theme/theme.json` when the look needs tokens. Leaf prose expresses craft intent for free design and supplements an installed workspace; token values live in `style.json` / `theme/theme.json`, never as numbers copied out of leaf prose.

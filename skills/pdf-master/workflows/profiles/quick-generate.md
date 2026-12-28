@@ -24,15 +24,15 @@ description: Quick Mode (default for Generate PDF) — unified single-pass autho
 2. **Source intake**:
    - Topic-only or critical factual gaps → [`topic-research`](../stages/topic-research.md) (gaps only).
    - PDF / Office / XLSX / PPTX / HTML / URL / TXT / Markdown → `python3 "${SKILL_DIR}/scripts/pdf_project.py" import-sources "<project>" <inputs...> --json`. CSV/TSV/Markdown can also be read directly.
-3. **Template branch**:
-   - **Exact workspace root(s) supplied** (at most one per kind): load [`apply-template-workspace`](../stages/apply-template-workspace.md), run its read-only preflight, then apply.
-   - **No exact root**: free design. Bare style words ("make it look executive") are brief cues only.
-4. **Initialize & import**:
+3. **Template branch**: decide the branch per [`routing.md`](../routing.md) §6 (the single owner of vague brief cue vs named built-in preset id vs custom/exact-root classification). Vague aesthetic words are brief cues only (free design). For exact workspace root(s) or an explicitly named built-in style preset id, resolve `entry["root"]` via `template_tool.py list --kind style --json` per `routing.md` §6, load [`apply-template-workspace`](../stages/apply-template-workspace.md) and run its read-only preflight here.
+4. **Initialize, apply (when preflighted) & import**:
    ```bash
    python3 "${SKILL_DIR}/scripts/pdf_project.py" init <project_name> --quick-generate [--format A4] [--language zh-CN] [--json]
+   python3 "${SKILL_DIR}/scripts/template_tool.py" apply "<project_path>" [--style "<root>"] [--layout "<root>"] [--brand "<root>"] [--deck "<root>"] [--json]   # only when step 3 preflighted root(s)
    python3 "${SKILL_DIR}/scripts/pdf_project.py" import-sources "<project_path>" <sources...> --json   # only when files exist
    python3 "${SKILL_DIR}/scripts/pdf_project.py" meta "<project_path>" --set title=... --set author=... --set date=... --set version=... [--set confidentiality=...] [--set language=...]
    ```
+   When step 3 preflighted root(s), apply right after `init` (Step 2–3 of [`apply-template-workspace`](../stages/apply-template-workspace.md)), then read each installed workspace's `README.md` once and `theme/theme.json` before authoring sections.
    `import-sources` copies sources into `sources/` and converts them to Markdown; check each item's `status` and `skipped` reasons.
    - **One-off visual reference PDFs (style/layout inspiration, not content)**: never pass them to `import-sources`. Run
      ```bash
@@ -41,7 +41,7 @@ description: Quick Mode (default for Generate PDF) — unified single-pass autho
      Read each `summary.json` (page size, margins, fonts, dominant colours) and look at `preview/contact_sheet.png` on a vision host. Carry the geometry and rhythm into your design; never carry the reference's wording or numbers.
 5. **Pre-asset mental design & selective style absorption (think it through in active context — never write a spec or pause)**:
    Before sourcing images or writing the first section, settle one coherent editorial and visual system:
-   - **Mode and style**: read `modes/_index.md` and `visual-styles/_index.md`, choose one mode and **one lead visual style** plus at most **one complementary style** with a distinct job, and read only those leaf files. Commit to a concrete identity: ground polarity, colour roles, type pairing, surface temperament, one recurring motif.
+   - **Mode and style**: when a style workspace was installed above, its README, `style.css` and installed tokens govern appearance (do not re-theme it with a competing style leaf); choose only the communication mode leaf from `modes/_index.md`. In free design, read `modes/_index.md` and `visual-styles/_index.md`, choose one mode and **one lead visual style** (a complementary style, when useful, borrows local treatment only as defined in [`executor.md`](../../references/executor.md) §2.4) and read only those leaf files. Commit to a concrete identity: ground polarity, colour roles, type pairing, surface temperament, one recurring motif.
    - **Geometry**: page format and margins. Adjust `theme/theme.json` only when the material needs it (for example a wider text column for dense tables).
    - **Spine**: what the opening invites the reader to notice, what each chapter proves, what the ending resolves.
    - **Rhythm**: per-section density (anchor, dense, breathing), where figures and tables carry evidence, and where a chapter opener resets the page.
@@ -51,7 +51,7 @@ description: Quick Mode (default for Generate PDF) — unified single-pass autho
 
 ## 3. Unified Design & Direct Authoring
 
-Load the compact bundle once, in parallel, before the first section: [`shared-standards.md`](../../references/shared-standards.md), [`components.md`](../../references/components.md), [`executor.md`](../../references/executor.md), the selected mode and style leaves, and
+Load the Executor bundle, conditional theme inputs and mode/style leaves exactly as owned by [`executor.md`](../../references/executor.md) (Executor Reference Bundle and its leaf-selection rules — Quick Mode has no lock, so unselected dimensions stay unrestricted; on resume follow its resume rule), and run:
 
 ```bash
 python3 "${SKILL_DIR}/scripts/pdf_project.py" components --json
@@ -78,10 +78,10 @@ python3 "${SKILL_DIR}/scripts/pdf_project.py" components --json
    ```
    It builds, runs the static and browser-measured checks, renders the draft through the two-pass page-map pipeline, runs the PDF checks and writes `validation/preview/contact_sheet.png`. Read the receipt: `status`, `failed_step`, `errors`, `warnings`, `preview`, `pdf`.
 3. **Bounded check & publish (`exports/` holds only final deliverables)**:
-   - **`failed_step: static | dom`** — fix the owning `content/` file or `theme/` token in one consolidated pass, then re-run `quick-verify` once. Never patch `build/`.
+   - **`failed_step: static | dom`** — apply the recovery matrix row for the failed step in [`failure-recovery.md`](../governance/failure-recovery.md) and the theme rules in [`shared-standards.md`](../../references/shared-standards.md) §4 in one consolidated pass, then re-run `quick-verify` once. Never patch `build/`.
    - **`failed_step: pdf`** — read the codes: a blank page, a missing heading text, a broken link, a page-label or safe-area violation points at a specific section; fix the source and re-run once.
-   - **When `status: passed`** — on a vision host inspect `validation/preview/contact_sheet.png` **once**, and open individual pages under `validation/preview/pages/` for anything the report flagged. On a host without vision, say so and rely on the numeric report.
-   - **Aesthetic veto gate** — fix every real blocker **and** every clear visual-craft defect: an empty cover, a page that is one wall of text, a table used where a chart fits, a figure without a caption, inconsistent polarity, or a layout that ignores the chosen style. Allow **at most ONE dedicated visual-polish pass** after blockers clear (mechanical retries do not consume it). If the report passes with zero errors and the pages read as one designed document, publish immediately — never loop on sub-pixel tweaks.
+   - **When `status: passed`** — on a vision host, apply the contact-sheet and full-size page selection rules in [`visual-review.md` §4](../../references/visual-review.md) once: use `validation/preview/contact_sheet.png` only for overall polarity, cover focal point, grid rhythm and obvious gaps, and open full-size pages under `validation/preview/pages/` for suspicious pages, report-flagged pages and a few risk anchors. On a host without vision, say so and rely on the numeric report.
+   - **Aesthetic veto gate** — apply the hard veto rules owned by [`visual-review.md` §1](../../references/visual-review.md) and the craft rules in [`executor.md`](../../references/executor.md) (never veto a captionless `plate` or a figure without a caption by itself). Allow **at most ONE dedicated visual-polish pass** after blockers clear (mechanical retries do not consume it). If the report passes with zero errors and the pages read as one designed document, publish immediately — never loop on sub-pixel tweaks.
    - **Publish the exact verified draft**:
      ```bash
      python3 "${SKILL_DIR}/scripts/render_pdf.py" "<project_path>" --publish-draft [--encrypt] [--json]

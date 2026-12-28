@@ -17,6 +17,7 @@
     python pdf_project.py figures <project> [--section ID]
     python pdf_project.py match-figures <project> [--section ID] [--vision-response FILE]
     python pdf_project.py components
+    python pdf_project.py theme-spec [<project>]
     python pdf_project.py doctor
 
 Every command prints a compact summary, or a JSON receipt with ``--json``.
@@ -37,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from pdfm import (  # noqa: E402
     browser, builder, cli, figures, frontmatter, pipeline, postprocess, preview, project as project_module,
-    spec, theme, tokens as tokens_module, vocabulary,
+    spec, theme, theme_spec, tokens as tokens_module, vocabulary,
 )
 from pdfm.console import emit, warn  # noqa: E402
 from pdfm.errors import EXIT_CHECK_FAILED, fail  # noqa: E402
@@ -324,6 +325,7 @@ def cmd_compile_lock(args: argparse.Namespace) -> int:
         f"Outline mode: {receipt['outline_mode']}  Locked fields: {receipt['locked_fields']}  "
         f"Forbidden rules: {receipt['forbidden']}",
         "Unrestricted: " + (", ".join(receipt["unrestricted"]) or "(none)"),
+        "Applied layers: " + (", ".join(f"{x['kind']}:{x['id']}" for x in receipt["applied_layers"]) or "(none)"),
     ]))
     return 0
 
@@ -515,6 +517,13 @@ def cmd_components(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_theme_spec(args: argparse.Namespace) -> int:
+    project = project_module.load(args.project) if args.project else None
+    receipt = theme_spec.build_theme_spec(project)
+    emit(receipt, args.json, human=theme_spec.format_human(receipt))
+    return 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     import fitz
 
@@ -676,6 +685,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("components", help="Print the component vocabulary")
     p.add_argument("--json", action="store_true")
     p.set_defaults(handler=cmd_components)
+
+    p = sub.add_parser("theme-spec", help="Print projected CSS variables, layer order and real shell class hooks (read-only)")
+    p.add_argument("project", nargs="?", default=None, help="Project directory (default tokens and shells when omitted)")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(handler=cmd_theme_spec)
 
     p = sub.add_parser("doctor", help="Report tool, browser and font availability")
     p.add_argument("--project", help="Resolve the running font against this project's theme")

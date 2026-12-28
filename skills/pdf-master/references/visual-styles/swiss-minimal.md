@@ -7,7 +7,7 @@ A white ground, black ink and one signal red define the page; type is a single s
 
 ## Composition rules
 - Set body text flush left, ragged right; never justify paragraphs.
-- Use one signal colour per page: red for the chapter number, the cover bar and links only.
+- Use signal red for structural emphasis markers (the oversized chapter number, the kicker square, the cover bar, quote and callout side bars) and for links; a key callout may carry a light `accent-soft` fill while ordinary blocks stay white.
 - Let the chapter number be oversized and the header rule heavy; keep the rest of the page quiet.
 - Build tables from heavy black top and bottom rules with no header fill.
 - Leave generous whitespace around components; do not stack more than two major blocks between headings.

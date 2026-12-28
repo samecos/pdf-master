@@ -1,6 +1,6 @@
 # Template Designer
 
-Load in Create Template to author tokens, CSS layers and section shells. The contracts below are what `template_tool.py validate` and the checkers enforce.
+Load in Create Template to author tokens, CSS layers and section shells. Machine-enforced contracts (token schema, CSS hex/`@import`/`@page`/URL hygiene, shell rendering and owned token groups) are checked by `template_tool.py validate`/`apply` and `checks_static`; layout craft notes (such as avoiding `position: fixed` or invented classes) are authoring guidance.
 
 ## 1. Token Schema
 
@@ -37,7 +37,9 @@ Load in Create Template to author tokens, CSS layers and section shells. The con
 
 Units: geometry and spacing in millimetres, type sizes in points, line height unitless, colours `#RRGGBB`.
 
-The key schema is **closed** (`tokens.DEFAULTS` in `scripts/pdfm/tokens.py` owns it; `scripts/README.md` §Theme Tokens and Fonts lists every allowed subkey and bound). Unknown keys — such as `spacing.paragraph_gap`, `typography.heading.size`, `typography.scale.subtitle`, custom `color.*` names, or `page_labels[].prefix` — fail with `theme_invalid`. Put extra local CSS colour overrides in project `theme/overrides.css` rather than inventing `color.*` roles.
+Never hand-derive CSS variable names from JSON keys (several are abbreviated, such as `--space-para` or `--color-ink-muted`). Run `pdf_project.py theme-spec [<project>] --json` to list the exact projected variable names and values (contract in [`scripts/README.md`](../scripts/README.md)).
+
+The key schema is **closed** (`tokens.DEFAULTS` in `scripts/pdfm/tokens.py` owns it; `scripts/README.md` §Theme Tokens and Fonts lists every allowed subkey and bound). Unknown keys — such as `spacing.paragraph_gap`, `typography.heading.size`, `typography.scale.subtitle`, custom `color.*` names, or `page_labels[].prefix` — fail with `theme_invalid`. Put extra local CSS overrides using `var(--…)` token variables in project `theme/overrides.css` rather than inventing `color.*` roles or writing hex values.
 
 Derived at load time when omitted or set to `""`: `color.surface_alt` (4% ink on `surface`), `color.accent_soft` (10% accent on `surface`), `cover.background` (`surface_alt`) and `cover.ink` (`color.ink`), plus the `color.dark_*` group and `page.width_mm`/`height_mm` that are always computed. `tokens.save` (and `theme.ensure`) never write derived-only values to `theme.json` and preserve explicit `accent_soft`/`surface_alt`/`cover` hexes that differ from the derived fallback — so changing only `surface` or `accent` re-derives its companions. `running.color` must reach 4.5:1 against both `color.surface` and effective `color.surface_alt`. `color.on_accent` must likewise reach 4.5:1 against `color.accent`; `tokens.validate` enforces both role pairs (`running.color` vs `surface`/`surface_alt`, and `on_accent` vs `accent`) with `theme_invalid`. Craft text-role ratios against `surface` are not hard-validated globally.
 
@@ -46,10 +48,10 @@ Derived at load time when omitted or set to `""`: `color.surface_alt` (4% ink on
 ## 2. CSS Layer Rules
 
 - Layers load in this order: `base.css`, `components.css` (skill), then `layout.css`, `style.css`, `brand.css`, `deck.css`, `overrides.css` (project).
-- Use `var(--…)` only. No hex colours, no `@import`, no network `url()`.
+- Use `var(--…)` only, referencing variable names listed by `theme-spec --json`. No hex colours, no `@import` and no network `url()` — enforced by `template_tool.py validate` (`_lint_css`) and `checks_static` (`raw_color_in_theme`, `css_import`, `external_resource`) on every layer. Undefined `var(--name)` references without a fallback are reported as `undefined_css_var` warnings by `checks_static`.
 - Local fonts follow `shared-standards.md` §4: `url("theme/fonts/<file>.ttf")` is the permitted local font `url()` (contract owned there); `data:` and network URLs stay rejected.
-- Restyle registered classes and elements; do not invent classes that content cannot use.
-- Page rules (`@page`) are generated from tokens; a layer must not write its own `@page` rule.
+- Restyle registered classes and elements (shell classes come from `theme-spec --json` or the shell templates); do not invent classes that content cannot use.
+- Page rules (`@page`) are generated from tokens; a layer must not write its own `@page` rule (enforced by `_lint_css` and `page_rule_in_theme` in `checks_static` for project theme layers).
 - Print-safe properties: `break-before`, `break-after`, `break-inside`, `orphans`, `widows`, `page`. Avoid `position: fixed` (it repeats on every page without page awareness) and avoid `float` for layout.
 - Running header and footer are drawn after rendering from `running.*`; CSS cannot create them.
 

@@ -163,10 +163,26 @@ Closed key set; an unknown key is an error.
 ## 4. Theme Rules
 
 - `theme/theme.json` is the only place for literal colours, sizes and geometry. CSS
-  layers reference `var(--…)` and contain no hex colours, no `@import` and no network
-  references.
-- A project may add `theme/overrides.css` for a genuinely local need. Everything a
-  second document would reuse belongs in a template workspace instead.
+  layers reference `var(--…)` and contain no hex colours, no `@import`, no `@page`
+  rules and no network references (`@page` rules come from `page.*` tokens).
+- Who may write each `theme/` file — and what `template_tool.py apply` replaces on
+  re-apply — is owned by
+  [`artifact-ownership.md`](./artifact-ownership.md). Agent-written local CSS goes
+  in `theme/overrides.css`; reusable visual systems belong to
+  [Create Template](../workflows/create-template.md).
+- A project may add `theme/overrides.css` for a project-specific need (local to this
+  document rather than reusable across documents). Its cascade position after the
+  other theme layers is defined in [`template-designer.md`](./template-designer.md)
+  §2. `overrides.css` must also use `var(--…)` only (no hex, `@import` or `@page`).
+- Before writing any theme CSS, run `python3 "${SKILL_DIR}/scripts/pdf_project.py"
+  theme-spec "<project>" --json` (read-only; receipt contract in `scripts/README.md`)
+  to get the actual projected `css_variables` names and values and current shell
+  class hooks; never guess `--*` names from token JSON keys.
+- The builder emits each section wrapper as `<section class="section
+  section--<role>" data-role="…" data-chrome="…" data-variant="…" data-break="…">`.
+  Theme CSS may use `data-role`, `data-chrome`, `data-variant`, `data-break` or
+  `.section--<role>` for local scoping, never the positional `data-pdfm-section`
+  index (section order changes).
 - Fonts: static families only. A variable font renders as Type 3 outlines and the
   checker warns. Inline `<strong>`/`<b>` text uses `--font-strong` (a static bold CJK
   sans stack); `--font-body`, `--font-heading` and `--font-strong` are prefixed by a

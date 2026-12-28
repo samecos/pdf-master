@@ -4,7 +4,7 @@
 
 ## Identity
 
-A quiet, high-trust long-form look on a white ground. Song-style body text set justified at 10.5 pt with 1.75 leading; a sans-serif heading face; one blue accent that carries navigation (chapter numbers, KPI rules, callout edges, links); a green second accent reserved for "ok" states. Hairline rules separate structure, and filled surfaces appear only where a block must read as a unit.
+A quiet, high-trust long-form look on a white ground. Song-style body text set justified at an open, steady reading size and generous leading (exact values come from the workspace tokens); a sans-serif heading face; one blue accent that carries navigation (chapter numbers, KPI rules, callout edges, links); a green second accent reserved for "ok" states. Hairline rules separate structure, and filled surfaces appear only where a block must read as a unit.
 
 ## Composition rules
 

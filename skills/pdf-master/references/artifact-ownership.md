@@ -12,7 +12,7 @@ may write it, and what it is regenerated from.
 | `theme/theme.json` | `template_tool.py apply` (token layers), the agent (direct edits) | build, post-process | authored or applied layers |
 | `theme/{style,deck,brand,layout}.css`, `theme/layout/*.html` | `template_tool.py apply` | build | the applied workspace |
 | `theme/overrides.css`, `theme/fonts/` | the agent | build | authored |
-| `theme/applied.json` | `template_tool.py apply` | `template_tool.py` | — |
+| `theme/applied.json` | `template_tool.py apply` | `template_tool.py`, `pdf_project.py` (`theme-spec` and `compile-lock`, read-only) | — |
 | `assets/figures.json` | `figure_assets.py` (the only writer; never hand-edited) | builder, `figures`, `match-figures`, preview | validated replacements and the `proposed_binding` receipts of `match-figures` |
 | `assets/originals/**` | `figure_assets.py` (apply), `match-figures` (an approved selection) | builder, preview | validated replacement or candidate files; old originals stay until removed by hand |
 | `live_preview/intake/**` | `preview_server.py` (upload), `figure_assets.py` (consume and delete) | preview, `figure_assets.py` | browser uploads with server-assigned names; temporary |
@@ -21,7 +21,7 @@ may write it, and what it is regenerated from.
 | `analysis/**` (`source_index.json`, `references/`, `design_spec.as-built.md`) | tools | the agent | sources, build |
 | `confirm/*.json` | the Strategist (agent) | Executor, recovery | the conversation |
 | `design_spec.md` | the Strategist (agent) | `compile-lock`, Executor | confirmation receipts, sources |
-| `spec_lock.md` | `pdf_project.py compile-lock` | Executor | `design_spec.md` |
+| `spec_lock.md` | `pdf_project.py compile-lock` | Executor | `design_spec.md` plus read-only applied-layer state (`theme/applied.json`); never writes `theme/` |
 | `build/document.html`, `build/manifest.json`, `build/tokens.css` | `build_document.py` | render, checks | `content/` + `theme/` |
 | `build/raw.pdf`, `build/draft.pdf`, `build/page_map.json`, `validation/render.json` | the render pipeline | checks, preview, publish | `build/document.html` |
 | `validation/report.json` | `pdf_project.py quick-verify`, `pdf_check.py` | agent, publish | build + draft, bound to the project's current inputs |
@@ -78,4 +78,4 @@ may write it, and what it is regenerated from.
 | Any input changed after verification (content, partial, theme, stylesheet, shell, font, selected asset, figure binding, metadata) | `quick-verify` | re-run a check and publish, or publish anyway |
 | A delivery plan or watermark choice changed, or a batch must be rerun | `render_pdf.py --plan` into new private staging and a new batch directory | edit or overwrite an existing batch, or copy staging files into `exports/` |
 | A template was re-applied | build onwards; review `theme/theme.json` | hand-merge old and new tokens |
-| The project is resumed in a new session | read `project.json`, `validation/report.json`, `next-commands` | assume the earlier context |
+| The project is resumed in a new session | Follow the fresh/resumed-context row of the recovery matrix in [`failure-recovery.md`](../workflows/governance/failure-recovery.md) §1 (and [`executor.md`](./executor.md) for bundle and leaf resume rules) | assume the earlier context |

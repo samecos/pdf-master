@@ -20,9 +20,10 @@ delegated, keep it for the rest of the run.
   at that gate.
 - **Stage-1 chat presentation**: draft only facts already stated in the request or the
   sources (leave unstated prose blank), then present `free_design` vs `templates`
-  (ordinary requests default to `free_design`; explicit template intent or a supplied
-  root defaults to `templates`, preselecting only a sole supplied root) plus the
-  optional `reference_doc`.
+  (defaults follow [`routing.md`](../workflows/routing.md) §6: ordinary requests
+  default to `free_design`; explicit template intent, a supplied root or a
+  user-named built-in style preset defaults to `templates`) plus the optional
+  `reference_doc`.
 - **Interruption**: if the run stops between stages, re-read the persisted receipts
   once (`confirm/stage1.json`, `confirm/stage2.json`, and `design_spec.md` if present)
   and continue from the first unconfirmed gate. Unsubmitted drafts do not count.
@@ -95,7 +96,10 @@ the user adopts it.
 ## 4. From Receipts to the Spec
 
 1. `design_spec.md` records the `§I` baseline from Stage 1 and, for each restricted
-   Stage-2 value, the matching section; unrestricted dimensions are omitted.
+   Stage-2 value, the matching section; unrestricted dimensions are omitted. Map
+   restricted `mode`, `visual_style` and `color` values to the canonical `§III`
+   lines (`- Mode:`, `- Visual Style:`, `- Color Scheme:`) defined in
+   [`strategist.md`](./strategist.md) §c (custom prose uses `custom` or `custom: ...`).
 2. User prohibitions enter `## Forbidden` verbatim, tagged `(user)`.
 3. `pdf_project.py compile-lock` validates and derives `spec_lock.md`.
 4. If a later user instruction changes a confirmed value, update the receipt, repair

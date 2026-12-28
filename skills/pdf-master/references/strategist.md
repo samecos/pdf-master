@@ -15,10 +15,12 @@ catalog distinctions. Never preload detail leaves and never manufacture bundled
 "design directions". Keep every unspecified dimension **Unrestricted** while offering
 optional suggestions the user can adopt with one word.
 
-Built-in preset ids:
-- `mode`: `pyramid`, `briefing`, `narrative`, `instructional`, `showcase`
-- `visual_style`: `standard`, `editorial`, `swiss-minimal`, `technical-deepdive`,
-  `consulting-decision`, `academic`
+Built-in preset ids for `mode` and `visual_style` are the exact `id` values listed in
+[`modes/_index.md`](./modes/_index.md) and
+[`visual-styles/_index.md`](./visual-styles/_index.md) respectively; never maintain a
+separate hand-copied id list. Local workspace-only styles that have no leaf under
+`visual-styles/` are installed via Stage 1 `templates` roots, not used as a §III
+`visual_style` preset id.
 
 ## 1. Strategist Confirmation Stage
 
@@ -83,22 +85,41 @@ locks and never force a provided asset into a slot.
 
 ### c. Visual Restrictions (ONLY When the User, a Template or `reference_doc` Restricts Them)
 
-Omit any visual dimension the user left **Unrestricted** — do not backfill preset ids,
-hex codes, font stacks or component lists.
+Omit any unrestricted visual dimension, and within `§III` omit any individual field
+line the user left **Unrestricted** — do not write empty field values, backfill
+preset ids, hex codes, font stacks or component lists.
 
-- **Mode / visual style**: when a built-in preset id is selected, write that exact id
-  into `§III`; load only that leaf when needed. When the user gives custom prose,
-  record it as `custom` with a short behaviour note.
-- **Colour (`§III Color Scheme`)**: when restricted, record the confirmed palette roles
-  (derive readable `ink_muted` and `rule` if only some roles were supplied). When
-  unrestricted, omit the section.
+`§III` accepts only these canonical field lines (`compile-lock` rejects unknown
+fields, bare list items, empty values and unregistered preset ids; exact machine
+rules and messages are owned by [`scripts/README.md`](../scripts/README.md) under `compile-lock`):
+
+- `- Mode: <id>` — a built-in mode id from `modes/_index.md`, or `custom` /
+  `custom: <behaviour>` for custom prose; optional `- Mode Notes: <behaviour>`.
+- `- Visual Style: <preset id>` — a built-in style id from `visual-styles/_index.md`,
+  or `custom` / `custom: <behaviour>`; optional `- Style Notes: <behaviour>`.
+  When the user names a built-in style preset id and expects its preset look, also
+  resolve and install its workspace per
+  [`routing.md`](../workflows/routing.md) §6 (recording the applied root in §II or
+  Stage 1) rather than treating the id as free-design prose.
+- `- Color Scheme: <palette roles>` — confirmed colour role values.
+
+`compile-lock` locks each present canonical field under its canonical `III.` key
+(never `III.noteN` or `III.visual_style`) and lists each absent `Mode`, `Visual
+Style`, `Color Scheme` dimension individually in `## unrestricted`.
+
+- **Colour detail**: in `Color Scheme`, record the confirmed palette roles (derive
+  readable `ink_muted` and `rule` if only some roles were supplied).
 - **Typography (`§IV Typography System`)**: when restricted, preserve the confirmed
   stacks and sizes verbatim (static families only). When unrestricted, omit it.
 - **Components (`§VII Component Usage`)**: when restricted (for example "tables only,
   no charts"), record exactly that. When unrestricted, omit it.
-- **Installed templates**: a template workspace constrains only what its manifest
-  owns; record the applied roots in Stage 1 and let the lock list the rest as
-  unrestricted.
+- **Installed templates**: `compile-lock` records each applied layer's actual
+  written token paths and installed files in the lock's `## applied_layers` section
+  and withholds those template-fixed dimensions from `## unrestricted`. Record
+  applied roots in Stage 1 (or §II after a Stage-2 preset installation); do not
+  hand-copy template-fixed values into `§IV`/`§V` unless the user also pinned them
+  explicitly in chat. Bundle, `theme/` and leaf loading for installed layers is
+  owned by [`executor.md`](./executor.md) (Executor Reference Bundle).
 
 ### d. Figure Sources
 

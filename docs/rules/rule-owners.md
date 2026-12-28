@@ -6,9 +6,9 @@ links to it or points to it. Update this table in the same change that moves a r
 | Cross-file rule | Owner (authoritative file) | Notes |
 |---|---|---|
 | Content contract | [`references/shared-standards.md`](../../skills/pdf-master/references/shared-standards.md) | Canonical authoring form and boundaries tools cannot judge; checkers report against it |
-| Editorial craft | [`references/executor.md`](../../skills/pdf-master/references/executor.md) | Argument, structure, rhythm, visual restraint, writing rules |
+| Editorial craft | [`references/executor.md`](../../skills/pdf-master/references/executor.md) | Argument, structure, rhythm, visual restraint, writing rules; also owns the Executor bundle, mode/style leaf selection and resume loading rules, and the local-borrowing meaning of a complementary style |
 | Visual review | [`references/visual-review.md`](../../skills/pdf-master/references/visual-review.md) | Opt-in visual-review rubric, draft-binding prerequisites, contact-sheet and full-size page inspection protocol, and review result schema; craft rules stay owned by `references/executor.md`, stage steps by `workflows/stages/visual-review.md` |
-| Routing | [`workflows/routing.md`](../../skills/pdf-master/workflows/routing.md) | Sole route and profile selector; route documents own their steps |
+| Routing | [`workflows/routing.md`](../../skills/pdf-master/workflows/routing.md) | Sole route and profile selector; §6 also owns the brief-cue / named preset id / custom style-input classification and preset-id to index-root resolution; route documents own their steps |
 | Vocabulary | [`scripts/pdfm/data/vocabulary.json`](../../skills/pdf-master/scripts/pdfm/data/vocabulary.json) | Enforced by `pdfm/vocabulary.py`, `builder.py` and the checkers; `references/components.md` is a map, `pdf_project.py components --json` prints it |
 | Token schema | [`scripts/pdfm/tokens.py`](../../skills/pdf-master/scripts/pdfm/tokens.py) | Defaults, validation and CSS projection; `references/template-designer.md` documents the shape for template authors |
 | Component CSS | [`scripts/pdfm/css/components.css`](../../skills/pdf-master/scripts/pdfm/css/components.css) | Base styling with tokens; `base.css` holds page and type base; theme layers restyle through `var(--...)` only |

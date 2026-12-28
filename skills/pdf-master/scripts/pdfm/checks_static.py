@@ -15,6 +15,7 @@ from typing import Any
 import lxml.html
 
 from . import pagemap, tokens as tokens_module
+from .paths import CSS_DIR
 from .project import Project
 from .vocabulary import issue
 
@@ -23,6 +24,10 @@ WINDOWS_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
 URL_RE = re.compile(r"url\(\s*['\"]?([^'\")]+)['\"]?\s*\)", re.I)
 IMPORT_RE = re.compile(r"@import\s", re.I)
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
+PAGE_RULE_RE = re.compile(r"@page\b", re.I)
+CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
+VAR_NO_FALLBACK_RE = re.compile(r"var\(\s*(--[a-zA-Z0-9_-]+)\s*\)", re.I)
+CUSTOM_PROP_RE = re.compile(r"(--[a-zA-Z0-9_-]+)\s*:")
 THEME_LAYER_FILES = ("layout.css", "style.css", "brand.css", "deck.css", "overrides.css")
 
 
@@ -132,7 +137,8 @@ def run(project: Project, manifest: dict[str, Any]) -> list[dict[str, Any]]:
             issues.append(record)
 
     section_records = manifest["sections"]
-    regimes = pagemap.label_regimes(section_records, tokens_module.load(project.theme))
+    loaded_tokens = tokens_module.load(project.theme)
+    regimes = pagemap.label_regimes(section_records, loaded_tokens)
     for index in range(1, len(section_records)):
         previous, current = section_records[index - 1], section_records[index]
         before, after = regimes[index - 1], regimes[index]
@@ -192,11 +198,22 @@ def run(project: Project, manifest: dict[str, Any]) -> list[dict[str, Any]]:
         issues.append(issue("document_title_missing", "document.title is empty; PDF metadata will lack a title.",
                             hint="pdf_project.py meta <project> --set title=..."))
 
+    theme_texts: dict[str, str] = {}
     for name in THEME_LAYER_FILES:
         path = project.theme / name
-        if not path.is_file():
-            continue
-        text = path.read_text(encoding="utf-8")
+        if path.is_file():
+            theme_texts[name] = path.read_text(encoding="utf-8")
+
+    defined_vars = {m.group(1) for m in CUSTOM_PROP_RE.finditer(tokens_module.css_variables(loaded_tokens))}
+    for base_name in ("base.css", "components.css"):
+        base_path = CSS_DIR / base_name
+        if base_path.is_file():
+            base_text = CSS_COMMENT_RE.sub("", base_path.read_text(encoding="utf-8"))
+            defined_vars.update(m.group(1) for m in CUSTOM_PROP_RE.finditer(base_text))
+    for text in theme_texts.values():
+        defined_vars.update(m.group(1) for m in CUSTOM_PROP_RE.finditer(CSS_COMMENT_RE.sub("", text)))
+
+    for name, text in theme_texts.items():
         if IMPORT_RE.search(text):
             issues.append(issue("css_import", f"theme/{name} uses @import; inline the CSS instead."))
         for url in URL_RE.findall(text):
@@ -204,10 +221,25 @@ def run(project: Project, manifest: dict[str, Any]) -> list[dict[str, Any]]:
                 issues.append(issue("external_resource", f"theme/{name} loads '{url}' from the network."))
             elif not (project.root / url.split("#", 1)[0]).is_file():
                 issues.append(issue("missing_asset", f"theme/{name} references missing file '{url}'."))
-        if name != "overrides.css":
-            for match in HEX_RE.findall(text):
-                issues.append(issue("raw_color_in_theme",
-                                    f"theme/{name} hard-codes the colour {match}; use a token variable.",
-                                    hint="Move colours into theme.json or reference var(--color-…)."))
-                break
+        clean = CSS_COMMENT_RE.sub("", text)
+        for match in HEX_RE.findall(clean):
+            issues.append(issue("raw_color_in_theme",
+                                f"theme/{name} hard-codes the colour {match}; use a token variable.",
+                                hint="Move colours into theme.json or reference var(--color-…)."))
+            break
+        if PAGE_RULE_RE.search(clean):
+            issues.append(issue("page_rule_in_theme",
+                                f"theme/{name} writes an @page rule; page rules are generated from tokens.",
+                                hint="Set page.format, page.margin and page.gutter in theme.json instead of @page."))
+        reported_vars: set[str] = set()
+        for var_name in VAR_NO_FALLBACK_RE.findall(clean):
+            if var_name not in defined_vars and var_name not in reported_vars:
+                reported_vars.add(var_name)
+                record = issue(
+                    "undefined_css_var",
+                    f"theme/{name} references undefined custom property {var_name} without a fallback.",
+                    hint="Run pdf_project.py theme-spec --json to list projected CSS variables.",
+                )
+                record["severity"] = "warning"
+                issues.append(record)
     return issues

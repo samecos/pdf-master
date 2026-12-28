@@ -8,9 +8,11 @@ description: Template-input stage for installing exact, registered template root
 
 ## When to Run
 
-- **Guided Mode** after Stage 1 confirms at least one root, before Stage 2.
-- **Quick Mode** when the user supplies exact root(s).
-- **Never** with a bare name: an unregistered or guessed path is refused.
+Selection of what to install is owned by [`routing.md`](../routing.md) §6.
+
+- **Guided Mode** after Stage 1 confirms at least one root, before Stage 2; or after Stage 2 confirms a built-in style preset id that Stage 1 did not install, before Gate 1 (per `routing.md` §6).
+- **Quick Mode** after `init` and before authoring sections, when the user supplies exact root(s) or explicitly names a built-in style preset id (resolved per `routing.md` §6).
+- **Always pass an exact absolute root** — `entry["root"]` from `template_tool.py list`, never a bare id or label as `<root>` (preset-id to root resolution also follows `routing.md` §6).
 
 ## Step 1: Read-only preflight
 
@@ -18,6 +20,8 @@ description: Template-input stage for installing exact, registered template root
 python3 "${SKILL_DIR}/scripts/template_tool.py" list --json
 python3 "${SKILL_DIR}/scripts/template_tool.py" show "<root>" --kind <kind> --json
 ```
+
+When resolving a user-named built-in preset id, take `entry["root"]` from this `list` receipt (matching `id`, preferring `scope == "builtin"`) as specified in `routing.md` §6.
 
 For each candidate root confirm: the kind matches, `ok` is true, and the summary fits the request. If a workspace is invalid, stop using it; choose another exact root or free design. Do not repair a built-in workspace.
 
@@ -35,7 +39,7 @@ python3 "${SKILL_DIR}/scripts/template_tool.py" apply "<project_path>" \
 
 ## Step 3: Read what was installed
 
-Read each installed workspace's `README.md` once, and `theme/theme.json` after the apply. Note which dimensions the templates fix (for example a layout's geometry) so the Executor does not fight them, and which remain open.
+Read each installed workspace's `README.md` once, and `theme/theme.json` after the apply. Note which dimensions the templates fix (for example a layout's geometry) so the Executor does not fight them, and which remain open. In Guided Mode, `compile-lock` derives the machine `## applied_layers` section of `spec_lock.md` from each layer's actual written token paths and installed files (contract in `scripts/README.md`).
 
 ## Failure
 

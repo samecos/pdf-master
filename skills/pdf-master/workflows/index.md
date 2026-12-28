@@ -20,7 +20,7 @@ Maintainer-only inventory for adding, moving or removing workflow documents. Run
 | `beautify-pdf` | Fidelity profile | [`profiles/beautify-pdf.md`](./profiles/beautify-pdf.md) | Generate PDF, Quick Mode, 1:1 text with a new design |
 | `image-to-pdf` | Reconstruction profile | [`profiles/image-to-pdf.md`](./profiles/image-to-pdf.md) | Generate PDF, Quick Mode, vision host |
 | `edit-native-pdf` | Source-preserving profile | [`profiles/edit-native-pdf.md`](./profiles/edit-native-pdf.md) | Existing PDF, isolated workspace, `rebuilt=0` |
-| `apply-template-workspace` | Template-input stage | [`stages/apply-template-workspace.md`](./stages/apply-template-workspace.md) | After an exact root is supplied or confirmed |
+| `apply-template-workspace` | Template-input stage | [`stages/apply-template-workspace.md`](./stages/apply-template-workspace.md) | When an exact root is supplied or confirmed, or a named built-in style preset is resolved per [`routing.md`](./routing.md) §6 |
 | `topic-research` | Research stage | [`stages/topic-research.md`](./stages/topic-research.md) | Intake, gaps only |
 | `refine-spec` | Planning stage | [`stages/refine-spec.md`](./stages/refine-spec.md) | Guided Mode, after Gate 1, before the lock |
 | `resume-execute` | Control stage | [`stages/resume-execute.md`](./stages/resume-execute.md) | Guided Mode Step 6 resume |

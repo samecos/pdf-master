@@ -1,23 +1,17 @@
 # standard — 标准商务报告
 
-**Identity.** A quiet, high-trust long-form look. Song-style body text set justified at
-10.5 pt with 1.75 leading; a sans-serif heading face; one blue accent used for chapter
-numbers, rules, callout edges and links; a green second accent reserved for "ok"
-states. Hairline rules separate structure; filled surfaces appear only where a block
-needs to read as a unit.
+**Identity.** 克制、可信的中文长文报告风格：白底上宋体正文两端对齐、行距疏朗（具体字号与行距由工作区 token 单一决定），无衬线标题字族，单一蓝色强调色承担导航（章号、KPI 细线、提示框侧边、链接），绿色第二强调色仅留给"正常/通过"状态。结构由发丝细线区分，只有当一个块必须读作整体时才使用填充底色。
 
-**When to use.** Evaluation reports, project proposals, whitepapers and internal
-reviews that will be read on screen and printed on office printers. It is the default
-when the user gives no visual direction.
+**When to use.** 评估报告、项目方案、白皮书与内部评审报告等需要在屏幕与办公打印机上阅读的长文；当用户没有给出明确视觉方向时，它是默认选择。
 
 **Do**
 
-- Let one accent carry navigation: chapter numbers, KPI rules, callout edges.
-- Keep tables dense and aligned; right-align numbers.
-- Use the callout for a conclusion, not for decoration.
+- 让一个强调色承担导航：章号、KPI 细线、提示框侧边。
+- 表格保持紧凑对齐，数字右对齐。
+- 提示框用于结论或风险，不用于装饰。
 
 **Do not**
 
-- Introduce a second display typeface or a third accent colour.
-- Fill large areas with colour; the page ground stays white.
-- Use bold body text for emphasis where a callout or a pull quote would read better.
+- 不要引入第二种展示字体或第三种强调色。
+- 不要用大面积色块填充页面，页面底色保持白色。
+- 能用提示框或引文更好表达的地方，不要用加粗正文强调。

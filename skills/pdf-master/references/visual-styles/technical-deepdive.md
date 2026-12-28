@@ -3,7 +3,7 @@
 **Workspace:** `templates/styles/technical-deepdive/` (tokens and `style.css`)
 
 ## Identity
-A cool blue-grey system built for dense, scannable technical reading: sans-serif body at a compact 9.8 pt, monospace kickers, labels, table headers and captions, and a steel-blue accent. Panels, callouts, KPI tiles and framed figures share a pale blue-grey tint so every block reads as one unit. The recurring motif is the small vertical accent bar marking the chapter title and every h2.
+A cool blue-grey system built for dense, scannable technical reading: sans-serif body at a compact reading size, monospace kickers, labels, table headers and captions, and a steel-blue accent. Panels, callouts, KPI tiles and framed figures share a pale blue-grey tint so every block reads as one unit. The recurring motif is the small vertical accent bar marking the chapter title and every h2.
 
 ## Composition rules
 - Lead each section with a compact header: a monospace kicker above a title marked by an accent bar.

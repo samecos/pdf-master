@@ -25,7 +25,7 @@ surface falls back to the canonical channel and does not block the route.
 | `compile-lock` reports spec problems | Yes | Repair `design_spec.md` from the retained receipts and recompile | Only if intent changes | Guided Step 4 Gate 1/2 |
 | `build_document.py` fails (missing title, duplicate id, bad frontmatter, missing include) | Yes | Fix the named content file; rebuild | No | Authoring |
 | `quick-verify` `failed_step: static` | Yes | Fix the owning `content/` or `theme/` file in one consolidated pass; re-run `quick-verify` once | No | Verify |
-| `quick-verify` `failed_step: dom` (overflow, contrast, type size, image resolution, unbreakable block) | Yes | Fix the owning content or token; re-run once | No | Verify |
+| `quick-verify` `failed_step: dom` (overflow, contrast, type size, image resolution, unbreakable block) | Yes | Fix the owning content or token (local colour/selector repairs belong in agent-owned `theme/overrides.css` with `var(--…)` tokens; re-apply or `theme.json` token edits follow [`shared-standards.md`](../../references/shared-standards.md) §4); re-run once | No | Verify |
 | Render fails: `browser_unavailable`, `pagemap_unstable`, `outline_mismatch`, `running_font_missing` | Yes | Follow the code's hint (set `PDF_MASTER_CHROMIUM`, choose a static running font, stabilise the table of contents) | Only when a credential or install is needed | Verify |
 | `quick-verify` `failed_step: pdf` (blank page, missing heading text, broken link, label or safe-area violation, font not embedded) | Yes | Fix the section the code names; re-run once | No | Verify |
 | Warnings only | No | Fix a warning caused by the document's own content or tokens; leave and explain a warning that is inherent | No | Verify |
@@ -45,7 +45,7 @@ surface falls back to the canonical channel and does not block the route.
 | Inputs change while a delivery plan runs (`inputs_stale`, `inputs_changed_during_build`, `inputs_unverified`) | Yes | Nothing was published and staging was removed; rerun once the project is stable | No | Verify, then Delivery |
 | Delivery review requested (`--review`, or the user asked to choose or review) | No (not published) | Show filenames, estimated sizes, searchability, password requirement and every per-watermark preview in `previews` (under `validation/delivery-preview/`); wait for explicit confirmation | Choose or confirm | Delivery |
 | `review_stale` (inputs or normalized plan changed after `--review`) | Yes | Nothing was staged or published; re-run `--review` with the same `--plan` (or `--deliver`), show the fresh previews and obtain confirmation again before non-review delivery | Confirm the new review | Delivery review |
-| Fresh, resumed, compacted or unknown context | Yes until rebuilt | Read `project.json`, `validation/report.json`, then `pdf_project.py next-commands` | No | The reported stage |
+| Fresh, resumed, compacted or unknown context | Yes until rebuilt | Read `project.json`, `validation/report.json`, then `pdf_project.py next-commands`; when resuming authoring, also read `theme/theme.json` and 1–2 completed `content/` sections and follow the resume rule in [`executor.md`](../../references/executor.md) so palette, fonts and chapter motifs continue unchanged | No | The reported stage (Guided Step 6 goes to `resume-execute`) |
 
 ---
 

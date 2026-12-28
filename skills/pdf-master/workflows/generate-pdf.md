@@ -39,20 +39,22 @@ List registered workspaces without reading their specs:
 python3 "${SKILL_DIR}/scripts/template_tool.py" list --json
 ```
 
-Never scan `templates/` and never resolve a bare name. Keep the list for Stage 1.
+Keep the list for Stage 1 and preset-id resolution. Never scan `templates/` and never pass a bare name or bare preset id as a root argument to `apply`; resolving a user-named built-in style preset id through this `list` output is governed by [`routing.md`](./routing.md) §6.
 
 ### Step 4: Constraint-First Confirmation & Spec Compilation (MANDATORY)
 
 Follow [`strategist.md`](../references/strategist.md) and [`confirm-surface.md`](../references/confirm-surface.md). In chat, unless the user explicitly delegates.
 
-**Stage 1 — contract, template and reference document.** Present: document title, primary language, page format, delivery purpose, `free_design` vs `templates` (an ordinary request defaults to `free_design`; explicit template intent or a supplied exact root defaults to `templates`, preselecting only a sole supplied root), and an optional `reference_doc` path. Seed prose only from facts the user or the sources already state; leave the rest blank. Write `confirm/stage1.json` from the answers.
+**Stage 1 — contract, template and reference document.** Present: document title, primary language, page format, delivery purpose, `free_design` vs `templates` (an ordinary request defaults to `free_design`; explicit template intent, a supplied exact root or a user-named built-in style preset id defaults to `templates` with the resolved preset root from `routing.md` §6 in `template_roots.style`, preselecting only a sole supplied root otherwise), and an optional `reference_doc` path. Seed prose only from facts the user or the sources already state; leave the rest blank. Write `confirm/stage1.json` from the answers.
 
 - If `templates`: run [`apply-template-workspace`](./stages/apply-template-workspace.md) for the confirmed roots and read each installed spec once.
 - If a `reference_doc` was supplied: read it once and extract only its explicit constraints.
 
 **Stage 2 — constraint board.** Read `modes/_index.md` and `visual-styles/_index.md` once. Present the dimensions the user *may* restrict — custom requirements and prohibitions, outline mode (`unrestricted` default), page count, figure sources, mode, visual style, colour, typography, components, running chrome, page labels, table of contents, bookmark outline, tagged PDF — with **every unspecified dimension marked Unrestricted**. You may attach up to three index-grounded, non-binding suggestions per open visual dimension; never auto-lock one. Write `confirm/stage2.json`.
 
-**Author the spec.** Write `design_spec.md` from the retained confirmation and the sources: the §I/§II baseline plus only the restricted sections. Omit every unrestricted visual section and omit §IX unless `Outline Mode: planned`. Place verbatim user prohibitions under `## Forbidden` tagged `(user)`.
+- If Stage 2 confirms a built-in style preset id that Stage 1 did not install as a `style` layer, apply its resolved `entry["root"]` per [`routing.md`](./routing.md) §6 and [`apply-template-workspace`](./stages/apply-template-workspace.md) **before Gate 1** (without `--with-skeleton`) and record its root in `design_spec.md` §II.
+
+**Author the spec.** Write `design_spec.md` from the retained confirmation and the sources: the §I/§II baseline plus only the restricted sections and fields (§III uses the canonical fields of [`strategist.md`](../references/strategist.md) §c — omit unrestricted field lines rather than leaving them empty). Omit every unrestricted visual section and omit §IX unless `Outline Mode: planned`. Place verbatim user prohibitions under `## Forbidden` tagged `(user)`.
 
 ⛔ **GATE 1 — active-decision fidelity.** The user confirms that every restricted choice is captured and no fake lock was invented. Repair omissions before compiling.
 
@@ -76,9 +78,10 @@ Prepare only the assets the locked spec requires or that you have already decide
 📋 Current task: author the document under spec_lock.md
 ```
 
-Read `design_spec.md` then `spec_lock.md` once. Load the Executor bundle (`shared-standards.md`, `components.md`, `executor.md`, `components --json`) and only the mode/style leaves the lock names or leaves unrestricted. Author exactly as in [Quick Mode §3](./profiles/quick-generate.md#3-unified-design--direct-authoring), with these differences:
+Load the Executor bundle, conditional spec and theme inputs, and mode/style leaves exactly per [`executor.md`](../references/executor.md) (Executor Reference Bundle and its leaf-selection rules — single owner for what to load from `spec_lock.md`, `theme/` and `content/`), together with `components --json`. Author exactly as in [Quick Mode §3](./profiles/quick-generate.md#3-unified-design--direct-authoring), with these differences:
 
 - Every locked field is binding: literal requirements stay literal, semantic requirements keep facts and intent, `Reference` values are starting sketches.
+- Fixed tokens and installed files listed in the lock's `applied_layers` section belong to the installed templates; never override them to pursue a different look.
 - Every dimension the lock lists as unrestricted is yours; do not ask.
 - A planned roster (§IX) fixes the section list; write it in order without renaming ids.
 - If execution exposes a missing required detail, repair `design_spec.md`, recompile the lock, and continue. Never weaken a confirmed value to keep moving.
