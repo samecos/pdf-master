@@ -1,6 +1,6 @@
 # pdf-master
 
-[简体中文](README_CN.md) · [Quick start](#quick-start) · [Examples](#examples) · [Docs](#documentation)
+[简体中文](README_CN.md) · [Quick start](#quick-start) · [Agent setup](#agent-harness-guide) · [Examples](#examples) · [Docs](#documentation)
 
 **Turn notes, spreadsheets and documents into searchable PDFs with your AI agent.**
 The agent writes the report. Local tools check the layout and export a tagged PDF
@@ -12,13 +12,29 @@ with bookmarks and a linked table of contents. Edit the Markdown and theme to re
 
 ## Quick start
 
+### Let your AI agent install it (Recommended)
+
+Open **Claude Code**, **Codex**, **OpenCode**, **Cursor** or another agent harness
+that can run terminal commands. Copy and paste the prompt below so the agent installs
+`pdf-master` as a skill, sets up Python dependencies and verifies the browser for you:
+
+```text
+Install pdf-master so it works as a skill in this agent harness:
+1. Check if we are already inside a pdf-master checkout (containing skills/pdf-master/SKILL.md). If not, clone https://github.com/samecos/pdf-master.git into a clean local directory (or update an existing clone).
+2. Install skills/pdf-master (preserving SKILL.md, scripts/, workflows/, references/, templates/, and requirements.txt) into the skill directory used by the current harness (for example ~/.claude/skills/pdf-master, ~/.codex/skills/pdf-master, ~/.config/opencode/skills/pdf-master, ~/.agents/skills/pdf-master, or the project-local equivalent), using a copy or symlink as appropriate.
+3. Ensure Python 3.10+ is available (use `python` on Windows if `python3` is unavailable or hits the Store stub). Install dependencies from skills/pdf-master/requirements.txt (using an isolated virtual environment under the skill or repo if system pip is externally managed, and record which Python executable to use).
+4. Run `<PYTHON> "<SKILL_DIR>/scripts/pdf_project.py" doctor --json`.
+5. If `"ok"` is false or `browser.resolved` is null, run `<PYTHON> -m playwright install chromium` and re-run `doctor --json` until `"ok": true`.
+6. Report the installed SKILL_DIR path, the exact Python executable path, the resolved browser, and the available fonts in `fonts.installed_static_families`.
+```
+
+### Manual install (Terminal)
+
 Start with a local copy of this repository and Python 3.10+.
 
 ```bash
 git clone https://github.com/samecos/pdf-master.git
 ```
-
-### Install once
 
 Open a terminal in the `pdf-master` folder. Use `python3` in place of `python`
 if needed.
@@ -32,18 +48,19 @@ Look for `"ok": true` and a browser in `browser.resolved`. If Chrome, Edge and
 Chromium are all missing, run `python -m playwright install chromium` and repeat
 the check. [Virtual environment setup](docs/getting-started.md#1-install-and-check) · [Troubleshooting](docs/faq.md)
 
-Choose either path below. Both include sample data.
+Choose either path below to test your setup. Both include sample data.
 
 ### With an agent · Write a new report
 
-Open the repository in Codex, Claude Code or another agent that can run local
-commands. Use the same Python environment and give the agent this request.
+In any project folder (once the skill is installed) or inside the cloned
+`pdf-master` repository, send the agent this request. Make sure it uses the Python
+environment verified by `doctor`.
 
-> Read AGENTS.md and use pdf-master to create a short ferry report. The simulated
-> boarding counts from January to December, in thousands, are
-> 3, 4, 5, 7, 9, 12, 16, 17, 11, 7, 5, 4. Plot the monthly totals and calculate
-> the share for June through August. Verify and export the PDF, then give me
-> the file path.
+> Use pdf-master (read AGENTS.md if inside the repo, or SKILL.md from the installed
+> skill) to create a short ferry report. The simulated boarding counts from January
+> to December, in thousands, are 3, 4, 5, 7, 9, 12, 16, 17, 11, 7, 5, 4. Plot the
+> monthly totals and calculate the share for June through August. Verify and export
+> the PDF, then give me the file path.
 
 Check the result against the [data](examples/island-line/assets/charts/boardings.json).
 The year totals 100,000 boardings, with 45% in June through August. For your own
@@ -100,6 +117,35 @@ python skills/pdf-master/scripts/preview_server.py examples/island-line
 | Rebuild scans | `image-to-pdf` uses a vision-capable agent to reconstruct pages as searchable text. |
 | Preserve the original layout | `edit-native-pdf` adds bookmarks, page numbers or a watermark without rendering the pages again. It writes a separate file. |
 | Reuse a design | Combine 6 styles, 1 layout, 3 brands and 4 document types, or build a template of your own. |
+
+## Agent harness guide
+
+`pdf-master` works across agent harnesses (Claude Code, Codex, OpenCode, Cursor,
+Windsurf, CI runners) without changing project code:
+
+- **Skill mode vs. repository mode** — When `skills/pdf-master` is installed into
+  your harness's skills directory, the agent reads `SKILL.md` and resolves all
+  scripts and templates from that `SKILL_DIR` in **any** working folder; new
+  projects default to `./projects/` in your workspace (or `$PDF_MASTER_PROJECTS_DIR`).
+  When opened inside a cloned `pdf-master` repository, `AGENTS.md` (and `CLAUDE.md`)
+  points to `skills/pdf-master/SKILL.md` and projects go under `<repo>/projects/`.
+- **Common skill paths** — Harnesses typically discover skills under
+  `~/.claude/skills/pdf-master` (Claude Code), `~/.codex/skills/pdf-master` (Codex),
+  `~/.config/opencode/skills/pdf-master` (OpenCode), or project-local
+  `.claude/skills/pdf-master` / `.agents/skills/pdf-master`.
+- **Host capabilities** — Vision-capable hosts inspect `validation/` contact sheets
+  and page PNGs; text-only hosts rely on the numeric verification receipt. In
+  non-interactive runs, state `"you decide"` or `"no need to ask"` so the agent
+  records delegated confirmation instead of waiting at a gate.
+- **Credentials** — When encrypting or decrypting a PDF, supply
+  `PDF_MASTER_OWNER_PASSWORD` (and `PDF_MASTER_USER_PASSWORD` if needed) via the
+  harness environment, never in chat.
+
+Example requests once installed:
+
+- **Guided review first**: *"Use pdf-master in guided mode to build a proposal from `notes.md`; wait for my approval on the outline and design spec."*
+- **Beautify an existing PDF**: *"Use pdf-master to beautify `report.pdf` in editorial style while keeping the original wording."*
+- **Add bookmarks or watermark without re-rendering**: *"Use pdf-master to add page numbers and a `CONFIDENTIAL` watermark to `draft.pdf` and save a new copy."*
 
 ## How it works
 
