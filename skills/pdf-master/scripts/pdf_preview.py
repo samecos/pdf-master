@@ -3,6 +3,11 @@
 """Render page previews and a contact sheet for a project draft.
 
     python pdf_preview.py <project> [--dpi 110] [--pages 1-4,9] [--pdf PATH] [--json]
+
+Without `--pages`, every page is rendered and `contact_sheet.png` is rewritten.
+With `--pages`, only the selected pages are refreshed under `pages/` and the
+partial sheet is written to `contact_sheet.partial.png`, leaving any existing
+full `contact_sheet.png` untouched.
 """
 
 from __future__ import annotations
@@ -23,7 +28,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Render page previews and a contact sheet.")
     parser.add_argument("project", help="Project directory")
     parser.add_argument("--dpi", type=int, default=preview.DEFAULT_DPI)
-    parser.add_argument("--pages", help="Page selection such as 1-4,9 (default: all)")
+    parser.add_argument("--pages",
+                        help="Page selection such as 1-4,9 (default: all). Partial runs write "
+                             "contact_sheet.partial.png and never overwrite contact_sheet.png.")
     parser.add_argument("--pdf", help="Render another PDF instead of build/draft.pdf")
     parser.add_argument("--json", action="store_true", help="Print a JSON receipt")
     args = parser.parse_args()
@@ -40,7 +47,10 @@ def main() -> int:
         f"Pages rendered: {receipt['pages']} at {receipt['dpi']} dpi",
         f"Contact sheet: {receipt['contact_sheet']}",
         f"Pages directory: {receipt['pages_dir']}",
-    ] + ([f"Stale files from an earlier run: {', '.join(receipt['stale_files'])}"] if receipt["stale_files"] else [])))
+    ] + ([f"Full contact sheet: {receipt['full_contact_sheet']} "
+          f"(current for this PDF: {receipt['contact_sheet_current']})"] if receipt["partial"] else [])
+        + ([f"Stale or unverified page files not refreshed for this PDF: {', '.join(receipt['stale_files'])}"]
+           if receipt["stale_files"] else [])))
     return 0
 
 

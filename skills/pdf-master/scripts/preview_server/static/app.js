@@ -140,6 +140,7 @@
   var selectedFigureId = null;
   var figureUpload = null;
   var lastPreview = null;
+  var previewSeq = 0;
 
   function selectedFigure() {
     if (!figuresState || !selectedFigureId) { return null; }
@@ -157,8 +158,10 @@
   }
 
   function invalidatePreview() {
+    previewSeq += 1;
     lastPreview = null;
     $('figRecordBtn').disabled = true;
+    $('figPreviewBtn').disabled = false;
   }
 
   function renderFigureList() {
@@ -416,7 +419,7 @@
         if (value !== '') { payload[pair[0]] = value; }
       });
     }
-    if ($('figNoLock').checked) { payload.no_lock = true; }
+    payload.no_lock = Boolean($('figNoLock').checked);
     payload.verify = $('figVerify').checked;
     return payload;
   }
@@ -516,6 +519,17 @@
       setFigureMessage(error.message, 'err');
       return;
     }
+    previewSeq += 1;
+    var seq = previewSeq;
+    var snapshot = {
+      seq: seq,
+      figure_id: payload.figure_id,
+      expected_revision: fig.revision || 0,
+      draft_digest: (figuresState && figuresState.draft_digest) || '',
+      page: fig.page,
+      section: fig.section || null,
+      payload: JSON.parse(JSON.stringify(payload))
+    };
     $('figAction').value = action;
     updateFigureFields();
     lastPreview = null;
@@ -525,51 +539,65 @@
     fetch('/api/figures/preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(snapshot.payload)
     }).then(function (response) {
       return response.json().then(function (data) {
         return { status: response.status, data: data };
       });
     }).then(function (result) {
+      if (seq !== previewSeq) { return; }
       $('figPreviewBtn').disabled = false;
       if (result.status !== 200 || !result.data || !result.data.ok) {
         var error = (result.data && result.data.error) || {};
         setFigureMessage((error.code || 'error') + '：' + (error.message || '预览失败'), 'err');
         return;
       }
-      lastPreview = { payload: payload, receipt: result.data };
+      if (!result.data.preview_token || selectedFigureId !== snapshot.figure_id) { return; }
+      snapshot.receipt = result.data;
+      lastPreview = snapshot;
       renderFigureResult(result.data);
       $('figRecordBtn').disabled = false;
       setFigureMessage('预览已生成；可记录为请求交给 agent 应用。', 'ok');
     }).catch(function () {
+      if (seq !== previewSeq) { return; }
       $('figPreviewBtn').disabled = false;
       setFigureMessage('预览失败：无法连接预览服务。', 'err');
     });
   }
 
   function recordFigureRequest() {
-    if (!lastPreview) { setFigureMessage('请先预览对比。', 'err'); return; }
-    var fig = selectedFigure();
-    if (!fig) { setFigureMessage('请先选择一个图表。', 'err'); return; }
-    var source = lastPreview.payload;
-    var page = (typeof fig.page === 'number' && fig.page >= 1) ? fig.page :
+    if (!lastPreview || lastPreview.seq !== previewSeq || !lastPreview.receipt) {
+      setFigureMessage('预览已失效；请重新预览后再记录。', 'err');
+      $('figRecordBtn').disabled = true;
+      return;
+    }
+    var snapshot = lastPreview;
+    if (selectedFigureId !== snapshot.figure_id) {
+      invalidatePreview();
+      setFigureMessage('选中图位已改变；请重新预览后再记录。', 'err');
+      return;
+    }
+    var source = snapshot.payload;
+    var page = (typeof snapshot.page === 'number' && snapshot.page >= 1) ? snapshot.page :
       (state && state.pages ? current : 1);
     var body = {
       page: page,
-      section: fig.section || null,
+      section: snapshot.section,
       kind: 'figure',
-      note: source.action + ' ' + fig.id,
+      note: source.action + ' ' + snapshot.figure_id,
       action: source.action,
-      figure_id: fig.id,
-      expected_revision: fig.revision || 0,
-      draft_digest: (figuresState && figuresState.draft_digest) || ''
+      figure_id: snapshot.figure_id,
+      expected_revision: snapshot.expected_revision,
+      draft_digest: snapshot.draft_digest || snapshot.receipt.draft_digest || '',
+      preview_token: snapshot.receipt.preview_token
     };
-    ['upload', 'candidate', 'fit', 'focus', 'aspect', 'caption', 'alt', 'attribution', 'license']
+    ['upload', 'candidate', 'fit', 'focus', 'aspect', 'caption', 'alt', 'attribution', 'license', 'no_lock']
       .forEach(function (key) {
         if (source[key] !== undefined && source[key] !== null && source[key] !== '') {
           body[key] = source[key];
         }
       });
+    var seqAtRecord = previewSeq;
     $('figRecordBtn').disabled = true;
     fetch('/api/annotations', {
       method: 'POST',
@@ -580,6 +608,7 @@
         return { status: response.status, data: data };
       });
     }).then(function (result) {
+      if (previewSeq !== seqAtRecord || lastPreview !== snapshot) { return; }
       $('figRecordBtn').disabled = false;
       if (result.status === 200 && result.data && result.data.ok) {
         var requestId = result.data.request_id || result.data.id;
@@ -591,6 +620,7 @@
       var error = (result.data && result.data.error) || {};
       setFigureMessage((error.code || 'error') + '：' + (error.message || '记录失败'), 'err');
     }).catch(function () {
+      if (previewSeq !== seqAtRecord || lastPreview !== snapshot) { return; }
       $('figRecordBtn').disabled = false;
       setFigureMessage('记录失败：无法连接预览服务。', 'err');
     });

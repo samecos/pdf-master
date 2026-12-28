@@ -158,7 +158,8 @@
         "figure",
         "chart",
         "plate",
-        "bleed"
+        "bleed",
+        "formula"
       ],
       "attrs": [
         "data-size",
@@ -284,10 +285,13 @@
       ]
     },
     "img": {
-      "classes": "",
+      "classes": [
+        "formula-inline"
+      ],
       "attrs": [
         "src",
-        "alt"
+        "alt",
+        "data-depth"
       ],
       "required": [
         "alt"
@@ -296,16 +300,24 @@
     "svg": {
       "classes": [
         "chart-svg",
-        "diagram-svg"
+        "diagram-svg",
+        "formula-inline"
       ],
       "attrs": [
         "viewBox",
         "xmlns",
+        "xmlns:xlink",
         "width",
         "height",
         "preserveAspectRatio",
         "data-chart",
         "data-source",
+        "fill",
+        "stroke",
+        "color",
+        "fill-opacity",
+        "stroke-width",
+        "data-depth",
         "viewbox",
         "preserveaspectratio"
       ]
@@ -519,6 +531,13 @@
       "purpose": "Image, chart or plate with an optional caption. data-size selects small, medium, large or full width.",
       "children": "img or svg, then figcaption",
       "example": "<figure class=\"figure\" data-size=\"large\"><img src=\"assets/chart.png\" alt=\"季度收入柱状图\"><figcaption>图 1 季度收入</figcaption></figure>"
+    },
+    "formula": {
+      "element": "figure",
+      "class": "formula",
+      "purpose": "Display math formula rendered by formula_svg.py; never auto-numbered as a figure and excluded from photo matching.",
+      "children": "img (optionally class=formula-inline), then optional figcaption",
+      "example": "<figure class=\"figure formula\"><img src=\"assets/formulas/energy.svg\" alt=\"E = mc^2\"></figure>"
     },
     "chart": {
       "element": "figure",

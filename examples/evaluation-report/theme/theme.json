@@ -65,7 +65,7 @@
   "running": {
     "font": "DengXian",
     "size": 8,
-    "color": "#8a9099",
+    "color": "#5b6169",
     "header_left": "{document.title}",
     "header_right": "{section.title}",
     "footer_left": "{document.confidentiality}",

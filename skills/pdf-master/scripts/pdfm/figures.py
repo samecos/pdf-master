@@ -541,7 +541,7 @@ def normalize_plan(raw: dict[str, Any] | None, *, default_intent: str = "factual
     plan: dict[str, Any] = {
         "purpose": purpose,
         "question": str(data.get("question") or purpose).strip(),
-        "claim": str(data.get("claim") or "").strip(),
+        "claim": str(data.get("claim") or data.get("assertion") or "").strip(),
         "required_details": required_details,
         "exclusions": exclusions,
         "aspect_ratio": aspect,
@@ -556,6 +556,12 @@ def normalize_plan(raw: dict[str, Any] | None, *, default_intent: str = "factual
         plan["ambiguous"] = True
     if isinstance(data.get("chart"), dict):
         plan["chart"] = dict(data["chart"])
+    if isinstance(data.get("crop"), dict):
+        plan["crop"] = dict(data["crop"])
+    if data.get("fit"):
+        plan["fit"] = str(data["fit"])
+    if isinstance(data.get("focus"), list):
+        plan["focus"] = list(data["focus"])
     return plan
 
 
@@ -573,10 +579,12 @@ def build_plan(figure: dict[str, Any], binding: dict[str, Any] | None) -> dict[s
         "question": bplan.get("question") or purpose,
         "claim": claim,
     }
-    for key in ("required_details", "exclusions", "aspect_ratio", "subject", "view", "ambiguous", "chart"):
+    for key in ("required_details", "exclusions", "aspect_ratio", "subject", "view", "ambiguous", "chart",
+                "crop", "fit", "focus"):
         if key in bplan:
             merged[key] = bplan[key]
-    for key in ("required_details", "exclusions", "aspect_ratio", "subject", "view", "ambiguous", "chart"):
+    for key in ("required_details", "exclusions", "aspect_ratio", "subject", "view", "ambiguous", "chart",
+                "crop", "fit", "focus"):
         if key not in merged and key in entry:
             merged[key] = entry[key]
     if "aspect_ratio" not in merged and figure.get("aspect_ratio") is not None:

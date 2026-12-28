@@ -31,8 +31,9 @@ For each page, read the image and author a section:
 ## 4. Verification (mandatory)
 
 1. `pdf_project.py quick-verify "<project_path>" --json`.
-2. Read `image_only_page` and `heading_text_missing`: an image-only page that is not a declared full-bleed page, or a heading that is not extractable text, is a reconstruction failure.
-3. On a vision host, compare `validation/preview/pages/` with the source images once and fix transcription errors in one pass.
+2. Read `image_only_page` (`error`), `near_empty_page` (`error`), `blank_page` (`error`) and `heading_text_missing` (`error`): `image_only_page` fires on non-`cover`/`fullbleed`/`toc` pages where raster images cover at least 85% of the text content box and fewer than 12 non-chrome body characters remain after removing shell number/kicker/title text (pages made only of `figure.plate` plates are exempt). A screenshot page on a chapter or frontmatter page fails reconstruction; only a declared text-free picture page with `role: fullbleed` (§1, §3) is legitimately exempt from `image_only_page` and still must keep its title and alt text faithful.
+3. Reconcile `analysis/reconstruction_inventory.json` (written in §2 as the agent's intake record — no script parses this file) against `build/manifest.json` and the rendered pages before trusting `heading_text_missing`: `heading_text_missing` checks headings present in `manifest["headings"]` on their mapped page in body text, so a source heading omitted from the Markdown entirely would never be listed. Confirm every source heading recorded in the inventory appears in `build/manifest.json` `headings` (or as its owning section `title`), add any omitted source heading to `content/` and re-run step 1, and confirm no non-picture inventory page corresponds to an `image_only_page`, `near_empty_page` or `blank_page` finding.
+4. On a vision host, compare `validation/preview/pages/` with the source images once and fix transcription errors in one pass.
 
 ## 5. Delivery
 

@@ -109,7 +109,7 @@ def run(project: Project, manifest: dict[str, Any]) -> list[dict[str, Any]]:
         record = manifest["sections"][index - 1] if index <= len(manifest["sections"]) else None
         sid = record["id"] if record else f"#{index}"
         levels = [int(h.tag[1]) for h in section.iter("h2", "h3", "h4", "h5", "h6") if isinstance(h.tag, str)]
-        previous = 2
+        previous = 1
         for level in levels:
             if level > previous + 1:
                 issues.append(issue("heading_level_skip",
@@ -149,12 +149,43 @@ def run(project: Project, manifest: dict[str, Any]) -> list[dict[str, Any]]:
             record["severity"] = "warning"
             issues.append(record)
 
+    # Also catch restarts separated by intervening `label: none` sections, which
+    # the adjacent-section pass above skips because the none regime shows no label.
+    index = 0
+    while index < len(section_records):
+        if section_records[index].get("label") != "none":
+            index += 1
+            continue
+        start_none = index
+        while index < len(section_records) and section_records[index].get("label") == "none":
+            index += 1
+        end_none = index
+        if start_none == 0 or end_none >= len(section_records):
+            continue
+        previous, current = section_records[start_none - 1], section_records[end_none]
+        before, after = regimes[start_none - 1], regimes[end_none]
+        if (previous["role"] == current["role"] and before.get("key") != after.get("key")
+                and after.get("style") not in (None, "none") and before.get("style") == after.get("style")
+                and int(after.get("start", 1)) == 1):
+            record = issue(
+                "page_label_restart",
+                f"Section '{current['id']}' restarts {after['style']} page labels at 1 after 'label: none' "
+                f"sections break away from '{previous['id']}', repeating earlier page numbers.",
+                section=current["id"],
+                hint="Use label: inherit after label: none to resume numbering continuously.",
+            )
+            record["severity"] = "warning"
+            issues.append(record)
+
     toc_sections = [s for s in manifest["sections"] if s["role"] == "toc"]
     if toc_sections and not manifest["toc"]:
         issues.append(issue("toc_empty", "A table-of-contents section exists but no entries qualify.",
                             hint="Set 'toc: true' on at least one section or remove the toc section."))
     if len(manifest["sections"]) >= 4 and not any(s["role"] == "cover" for s in manifest["sections"]):
-        issues.append(issue("no_cover", "The document has four or more sections but no cover section."))
+        record = issue("no_cover", "The document has four or more sections but no cover section.",
+                       hint="A cover is optional when the user or brief omits one; add a role: cover section only if a cover is wanted.")
+        record["severity"] = "warning"
+        issues.append(record)
 
     document = manifest.get("document", {})
     if not str(document.get("title") or "").strip():

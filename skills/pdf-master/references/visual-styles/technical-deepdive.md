@@ -21,7 +21,7 @@ A cool blue-grey system built for dense, scannable technical reading: sans-serif
 
 ## Do not
 - Do not use serif display faces, drop caps or magazine-style pull quotes.
-- Do not use warm, bright or multiple accent colours; steel blue and slate only.
+- Do not use warm, bright or multiple accent colours; steel blue and slate only, except for semantic warning, risk and success states in callouts and tags.
 - Do not stretch a table past five or six columns on A4 portrait; split it instead.
 - Do not decorate headings with boxes, icons or underlines beyond the accent bar.
 

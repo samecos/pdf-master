@@ -20,7 +20,10 @@ staging, each output is derived, encrypted when selected, reopened and checked,
 and only then is a unique batch directory committed under exports/batches/.
 ``--review`` stops after draft verification and prints the filenames,
 estimated sizes, searchability, password requirement and preview without
-publishing.
+publishing. Review previews are written per watermark under
+``validation/delivery-preview/`` and a confirmation record in
+``validation/delivery-review.json`` binds later non-review delivery of that plan
+to the reviewed inputs and normalized plan (``review_stale`` on changes).
 """
 
 from __future__ import annotations
@@ -94,7 +97,8 @@ def main() -> int:
     parser.add_argument("--deliver", action="store_true",
                         help="Run a delivery plan; without --plan use the Quick default searchable PDF")
     parser.add_argument("--review", action="store_true",
-                        help="With a delivery plan: show options and preview after draft verification, publish nothing")
+                        help="With a delivery plan or --deliver: show options and isolated previews and record "
+                             "review confirmation, publishing nothing")
     parser.add_argument("--json", action="store_true", help="Print a JSON receipt")
     args = parser.parse_args()
 

@@ -20,7 +20,7 @@ SHELL_ROLES = ("cover", "toc", "frontmatter", "chapter", "appendix", "colophon",
 
 
 def ensure(theme_dir: Path) -> Path:
-    """Create ``theme/theme.json`` with defaults when it does not exist."""
+    """Create ``theme/theme.json`` with non-derived defaults when it does not exist."""
     path = theme_dir / tokens_module.THEME_FILE
     if not path.is_file():
         tokens_module.save(theme_dir, tokens_module.default_tokens())

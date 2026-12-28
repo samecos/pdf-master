@@ -113,6 +113,47 @@ class VocabularyTests(unittest.TestCase):
                 '<rect x="0" y="0" width="5" height="5"></rect><text x="1" y="2">标签</text></svg>')
         self.assertEqual(vocabulary.validate_html(html), [])
 
+    def test_inline_svg_blocks_style_foreignobject_and_events(self) -> None:
+        cases = {
+            '<svg role="img" aria-label="x" viewBox="0 0 10 10"><foreignObject><div>x</div></foreignObject></svg>': "forbidden_svg_child",
+            '<svg role="img" aria-label="x" viewBox="0 0 10 10"><style>.x{color:#ff0000}</style><rect width="1" height="1"/></svg>': "forbidden_svg_child",
+            '<svg role="img" aria-label="x" viewBox="0 0 10 10"><rect width="1" height="1" style="fill:red"/></svg>': "inline_style",
+            '<svg role="img" aria-label="x" viewBox="0 0 10 10"><rect width="1" height="1" onload="alert(1)"/></svg>': "event_attribute",
+            '<svg role="img" aria-label="x" viewBox="0 0 10 10"><set attributeName="href" to="javascript:alert(1)"/></svg>': "forbidden_svg_child",
+        }
+        for html, code in cases.items():
+            with self.subTest(html=html):
+                codes = {i["code"] for i in vocabulary.validate_html(html)}
+                self.assertIn(code, codes)
+
+    def test_inline_svg_reference_rules_and_presentation_attributes(self) -> None:
+        bad_refs = [
+            '<use href="https://evil.example/x.svg#a"/>',
+            '<use xlink:href="https://evil.example/x.svg#a"/>',
+            '<a href="javascript:alert(1)"><text x="1" y="5">x</text></a>',
+            '<filter id="f"><feImage xlink:href="http://evil.example/a.png"/></filter>',
+            '<rect width="2" height="2" fill="url(https://evil.example/p.svg#g)"/>',
+        ]
+        for inner in bad_refs:
+            with self.subTest(inner=inner):
+                html = f'<svg role="img" aria-label="x" viewBox="0 0 10 10">{inner}</svg>'
+                codes = {i["code"] for i in vocabulary.validate_html(html)}
+                self.assertIn("svg_external_reference", codes)
+
+        good = (
+            '<svg class="diagram-svg" role="img" aria-label="g" viewBox="0 0 20 20" fill="currentColor" stroke="none" '
+            'xmlns:xlink="http://www.w3.org/1999/xlink">'
+            '<defs><linearGradient id="grad"><stop offset="0" stop-color="#1456c8"/></linearGradient>'
+            '<clipPath id="clip"><rect x="0" y="0" width="10" height="10"/></clipPath></defs>'
+            '<g clip-path="url(#clip)" stroke="currentColor" stroke-width="1.5" fill-opacity="0.5" color="inherit">'
+            '<rect x="1" y="1" width="5" height="5" fill="url(#grad)" stroke-dasharray="2 1"/></g>'
+            '<use href="#shape" xlink:href="#shape"/><text x="1" y="18" font-size="8">t</text></svg>'
+        )
+        self.assertEqual(vocabulary.validate_html(good), [])
+        self.assertEqual(vocabulary.validate_html(
+            '<figure class="figure formula"><img class="formula-inline" data-depth="5" src="assets/f.svg" alt="f"></figure>'
+        ), [])
+
 
 class TokenTests(unittest.TestCase):
     def test_defaults_validate_and_project_to_css(self) -> None:

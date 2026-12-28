@@ -17,11 +17,18 @@ and, for PDF formats, an optional protection mode. The release sequence is:
 
 A failure at any step leaves no batch and removes the staging directory.
 Passwords are read only from the environment and never enter receipts, logs,
-file names or error messages.
+review records, file names or error messages. ``review=True`` writes per-watermark
+previews under ``validation/delivery-preview/<watermark-key>/`` (never touching
+``validation/preview/``) and records a review confirmation in
+``validation/delivery-review.json`` bound to the input and normalized plan
+digests; a later non-review delivery with a mismatched digest fails with
+``review_stale`` without creating a batch. Direct delivery when no review record
+exists is unchanged.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import math
@@ -41,6 +48,9 @@ from .project import Project, load as load_project, snapshot
 PLAN_SCHEMA = "pdf-master-delivery-plan/1"
 BATCH_SCHEMA = "pdf-master-delivery-batch/1"
 REVIEW_SCHEMA = "pdf-master-delivery-review/1"
+REVIEW_RECORD_SCHEMA = "pdf-master-delivery-review-record/1"
+REVIEW_RECORD_NAME = "delivery-review.json"
+PREVIEW_DIR_NAME = "delivery-preview"
 FORMATS = ("searchable-pdf", "image-pdf", "page-images")
 PDF_FORMATS = ("searchable-pdf", "image-pdf")
 DPI_PRESETS = (150, 300)
@@ -395,10 +405,17 @@ def _build_output(output: dict[str, Any], variant: dict[str, Any], export_dir: P
     fmt = output["format"]
     protection = output["protection"]
     require_user = bool(protection and protection["mode"] == "open-password")
+    owner_pw: str | None = None
+    user_pw: str | None = None
+    if protection:
+        owner_pw, user_pw = pipeline.encryption_passwords(require_user=require_user)
+        if not require_user:
+            # owner-only always has an empty open password, never an ambient user password.
+            user_pw = ""
     if fmt == "searchable-pdf":
         if protection:
             pipeline.encrypt_pdf(variant["draft"], target, permissions=protection["permissions"],
-                                 require_user=require_user)
+                                 require_user=require_user, owner_pw=owner_pw, user_pw=user_pw)
         else:
             shutil.copy2(variant["draft"], target)
         return target
@@ -407,7 +424,7 @@ def _build_output(output: dict[str, Any], variant: dict[str, Any], export_dir: P
         _build_image_pdf(variant["draft"], working, int(output["dpi"]))
         if protection:
             pipeline.encrypt_pdf(working, target, permissions=protection["permissions"],
-                                 require_user=require_user)
+                                 require_user=require_user, owner_pw=owner_pw, user_pw=user_pw)
         return target
     _build_page_images(variant["draft"], target, int(output["dpi"]))
     return target
@@ -783,8 +800,97 @@ def _unique_batch(project: Project) -> tuple[str, Path]:
     return batch_id, parent / batch_id
 
 
+def _review_record_path(project: Project) -> Path:
+    return project.validation / REVIEW_RECORD_NAME
+
+
+def _review_input_digest(project: Project, live: dict[str, Any]) -> str:
+    """Digest of reviewed inputs: source digest plus every non-candidate asset file."""
+    asset_hashes: dict[str, str] = {}
+    assets_root = project.assets
+    if assets_root.is_dir():
+        for path in sorted(assets_root.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(assets_root).as_posix()
+            if rel.startswith("candidates/"):
+                continue
+            asset_hashes[f"assets/{rel}"] = pipeline.sha256(path)
+    payload = json.dumps({"source": live["source"], "assets": asset_hashes},
+                         sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
+def _plan_digest(plan: dict[str, Any]) -> str:
+    """Canonical digest of the normalized plan (output names, formats, watermarks, dpi, protection)."""
+    payload = json.dumps(plan, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
+def _require_matching_review(project: Project, *, input_digest: str, plan_digest: str) -> None:
+    """Refuse unreviewed delivery when a prior review confirmation no longer matches."""
+    record_path = _review_record_path(project)
+    if not record_path.is_file():
+        return
+    hint = "Re-run render_pdf.py with the same --plan (or --deliver) and --review to review and confirm this version before publishing."
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        fail("review_stale", "The recorded review confirmation could not be read.", hint=hint,
+             details={"next": "review"})
+    if not isinstance(record, dict) or record.get("schema") != REVIEW_RECORD_SCHEMA:
+        fail("review_stale", "The recorded review confirmation has an unsupported format.", hint=hint,
+             details={"next": "review"})
+    input_changed = record.get("input_digest") != input_digest
+    plan_changed = record.get("plan_digest") != plan_digest
+    if input_changed or plan_changed:
+        fail(
+            "review_stale",
+            "Project inputs or the delivery plan changed after review confirmation.",
+            hint=hint,
+            details={"input_changed": input_changed, "plan_changed": plan_changed, "next": "review"},
+        )
+
+
+def _write_review_record(project: Project, *, input_digest: str, plan_digest: str,
+                         source: str, watermarks: list[str | None]) -> Path:
+    """Persist the review confirmation without secrets, replacing any older confirmation atomically."""
+    record = {
+        "schema": REVIEW_RECORD_SCHEMA,
+        "reviewed": _now(),
+        "input_digest": input_digest,
+        "source": source,
+        "plan_digest": plan_digest,
+        "watermarks": list(watermarks),
+    }
+    path = _review_record_path(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        temp_path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(temp_path, path)
+    finally:
+        if temp_path.exists():
+            try:
+                temp_path.unlink()
+            except OSError:
+                pass
+    return path
+
+
+def _preview_dir_for_watermark(project: Project, watermark: str | None) -> Path:
+    """Isolated preview directory per watermark state; identical watermarks share one directory."""
+    key = "unmarked" if watermark is None else "wm-" + hashlib.sha256(watermark.encode("utf-8")).hexdigest()[:16]
+    return project.validation / PREVIEW_DIR_NAME / key
+
+
 def deliver(project: Project, raw_plan: dict[str, Any], *, review: bool = False) -> dict[str, Any]:
-    """Run a delivery plan: verify drafts, derive and validate outputs, commit one batch."""
+    """Run a delivery plan: verify drafts, derive and validate outputs, commit one batch.
+
+    When ``review=True``, records a confirmation bound to the reviewed input and
+    normalized plan digests. A later non-review delivery is refused with
+    ``review_stale`` when a recorded confirmation exists and either digest differs.
+    """
     live = pipeline._current_inputs(project)
     if live is None:
         # Re-run resolve_inputs to produce the specific structural failure.
@@ -793,6 +899,10 @@ def deliver(project: Project, raw_plan: dict[str, Any], *, review: bool = False)
         builder.resolve_inputs(project)
         fail("inputs_unverified", "The project inputs could not be resolved.")
     plan = normalize_plan(raw_plan)
+    input_digest = _review_input_digest(project, live)
+    plan_digest = _plan_digest(plan)
+    if not review:
+        _require_matching_review(project, input_digest=input_digest, plan_digest=plan_digest)
     staging_root = _staging_root(project)
     try:
         variants: dict[str | None, dict[str, Any]] = {}
@@ -806,13 +916,17 @@ def deliver(project: Project, raw_plan: dict[str, Any], *, review: bool = False)
         if review:
             previews: list[dict[str, Any]] = []
             previews_by_watermark: dict[str | None, dict[str, Any]] = {}
-            for index, watermark in enumerate(_distinct_watermarks(plan["outputs"])):
+            for watermark in _distinct_watermarks(plan["outputs"]):
                 variant = variants[watermark]
-                output_dir = project.validation / "preview"
-                if index:
-                    output_dir = output_dir / "variants" / variant["variant_dir"].name
+                output_dir = _preview_dir_for_watermark(project, watermark)
                 receipt = preview.build(project, pdf_path=variant["draft"], labels=variant["labels"],
                                         output_dir=output_dir)
+                for stale_name in receipt.get("stale_files") or []:
+                    stale_path = output_dir / "pages" / stale_name
+                    try:
+                        stale_path.unlink()
+                    except OSError:
+                        pass
                 summary = {
                     "contact_sheet": receipt["contact_sheet"],
                     "pages_dir": receipt["pages_dir"],
@@ -829,6 +943,14 @@ def deliver(project: Project, raw_plan: dict[str, Any], *, review: bool = False)
             for option in options:
                 summary = previews_by_watermark[option["watermark"]]
                 option["preview"] = {key: summary[key] for key in ("contact_sheet", "pages_dir", "watermark")}
+            _check_live_unchanged(project, live, during=True)
+            current_live = pipeline._current_inputs(project)
+            if current_live is None or _review_input_digest(project, current_live) != input_digest:
+                fail("inputs_changed_during_build", "Project inputs changed during review.",
+                     hint="Re-run --review once the project is stable; nothing was published.")
+            record_path = _write_review_record(
+                project, input_digest=input_digest, plan_digest=plan_digest,
+                source=live["source"], watermarks=_distinct_watermarks(plan["outputs"]))
             return {
                 "schema": REVIEW_SCHEMA,
                 "review": True,
@@ -836,6 +958,8 @@ def deliver(project: Project, raw_plan: dict[str, Any], *, review: bool = False)
                 "confidential": plan["confidential"],
                 "confidentiality_label": str(project.document.get("confidentiality") or ""),
                 "inputs": {"schema": live["schema"], "source": live["source"]},
+                "confirmation": {"input_digest": input_digest, "plan_digest": plan_digest},
+                "review_record": project.rel(record_path),
                 "options": options,
                 "preview": previews[0],
                 "previews": previews,
@@ -856,6 +980,10 @@ def deliver(project: Project, raw_plan: dict[str, Any], *, review: bool = False)
             receipt_files.append(_file_receipt(output, target, variant, project, batch_dir,
                                                verification, estimates[output["name"]]))
         _check_live_unchanged(project, live, during=False)
+        current_live = pipeline._current_inputs(project)
+        if current_live is not None:
+            _require_matching_review(
+                project, input_digest=_review_input_digest(project, current_live), plan_digest=plan_digest)
         total_estimated = sum(item["estimated_bytes"] for item in receipt_files)
         total_bytes = sum(item["bytes"] for item in receipt_files)
         receipt = {

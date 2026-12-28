@@ -36,9 +36,9 @@ subtitle: 用受约束的中间语言把判断与执行分开
 <figure class="figure chart">
 <svg class="chart-svg" viewBox="0 0 360 180" width="360" height="180" role="img" aria-label="改造前后返工轮次对比柱状图" data-chart="bar">
 <rect x="40" y="90" width="50" height="70" fill="#8a9099"></rect>
-<rect x="120" y="130" width="50" height="30" fill="#1456c8"></rect>
+<rect x="120" y="137.8" width="50" height="22.2" fill="#1456c8"></rect>
 <text x="40" y="80" font-size="11" fill="#5b6169">改造前 4.1 轮</text>
-<text x="120" y="120" font-size="11" fill="#5b6169">改造后 1.3 轮</text>
+<text x="120" y="127.8" font-size="11" fill="#5b6169">改造后 1.3 轮</text>
 <line x1="30" y1="160" x2="330" y2="160" stroke="#d5d9df" stroke-width="1"></line>
 </svg>
 <figcaption>平均返工轮次：改造前 4.1 轮，改造后 1.3 轮</figcaption>

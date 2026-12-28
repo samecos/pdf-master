@@ -12,12 +12,22 @@ import math
 import os
 import platform
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
+from . import tokens as tokens_module
 from .errors import fail
 
 MM_TO_PT = 72 / 25.4
+
+#: Bounding-box envelope above/below baseline for candidate running fonts.
+CHROME_ASC_BOX = 1.06
+CHROME_DESC_BOX = 0.27
+
+#: Static CJK companion families when ``running.font`` lacks CJK glyphs.
+SERIF_CJK_CANDIDATES = ("SimSun", "Noto Serif CJK SC", "Source Han Serif SC", "DengXian", "Microsoft YaHei")
+SANS_CJK_CANDIDATES = ("DengXian", "Microsoft YaHei", "SimSun", "Noto Serif CJK SC", "Source Han Serif SC")
 
 #: Static font files that may back a running-chrome family name.
 FONT_FILES: dict[str, list[str]] = {
@@ -102,20 +112,51 @@ def _needs_unicode(text: str) -> bool:
     return any(ord(ch) > 0x2E7F for ch in text)
 
 
+_FILL_SPLIT_RE = re.compile(r"(\s*[·｜|]\s*|\s+[—–-]\s+)")
+_FILL_STRIP_CHARS = " \t\r\n\u00a0\u3000·|｜/—–-"
+
+
 def _fill(template: str, document: dict[str, Any], section: dict[str, Any], label: str) -> str:
-    def repl(match: re.Match) -> str:
+    def resolve(match: re.Match) -> str:
         if match.group(3):
             return label
         source = document if match.group(1) == "document" else section
         return str(source.get(match.group(2), "") or "").strip()
 
-    text = PLACEHOLDER_RE.sub(repl, template)
-    text = re.sub(r"\s+", " ", text).strip()
-    # Drop separators left dangling by an empty placeholder.
-    text = re.sub(r"^[\s·|｜/—-]+", "", text)
-    text = re.sub(r"[\s·|｜/—-]+$", "", text)
-    text = re.sub(r"([·|｜/—-])\s*([·|｜/—-])", r"\1", text)
-    return text.strip()
+    # Split the raw template so separators inside field values are never split points.
+    parts = _FILL_SPLIT_RE.split(str(template or ""))
+    raw_segments, delimiters = parts[0::2], parts[1::2]
+    kept: list[tuple[int, str]] = []
+    for index, raw in enumerate(raw_segments):
+        matches = list(PLACEHOLDER_RE.finditer(raw))
+        values = [resolve(m) for m in matches]
+        if matches and not any(values):
+            continue  # drop only placeholder segments whose placeholders all resolve empty
+        text = re.sub(r"\s+", " ", PLACEHOLDER_RE.sub(resolve, raw)).strip(_FILL_STRIP_CHARS)
+        if text:
+            kept.append((index, text))
+    out: list[str] = []
+    for pos, (index, text) in enumerate(kept):
+        out.append(text)
+        if pos + 1 < len(kept):
+            candidates = delimiters[index:kept[pos + 1][0]]
+            symbol = re.sub(r"\s+", "", next((c for c in candidates if c.strip()), "·"))
+            out.append(f" {symbol} ")
+    return "".join(out)
+
+
+def chrome_geometry(tokens: dict[str, Any], page_height_pt: float) -> dict[str, float]:
+    """Shared baseline and rule positions for running header and footer chrome."""
+    size = float(tokens["running"]["size"])
+    m_top = float(tokens["page"]["margin"]["top"]) * MM_TO_PT
+    m_bottom = float(tokens["page"]["margin"]["bottom"]) * MM_TO_PT
+    h = float(page_height_pt)
+    header_y = max(CHROME_ASC_BOX * size + 6.0, min(m_top / 2.0, h - CHROME_DESC_BOX * size - 10.0))
+    footer_y = max(CHROME_ASC_BOX * size + 6.0, min(h - CHROME_DESC_BOX * size - 4.0, h - m_bottom / 2.0))
+    header_rule_y = header_y + CHROME_DESC_BOX * size + 2.0
+    footer_rule_y = max(4.0, footer_y - (CHROME_ASC_BOX * size + 2.0))
+    return {"header_y": header_y, "footer_y": footer_y,
+            "header_rule_y": header_rule_y, "footer_rule_y": footer_rule_y}
 
 
 def _draw_running_chrome(
@@ -130,9 +171,9 @@ def _draw_running_chrome(
     import fitz
 
     running = tokens["running"]
-    margin = tokens["page"]["margin"]
     size = float(running["size"])
     color = _hex_to_rgb(str(running["color"]))
+    rule_color = _hex_to_rgb(str((tokens.get("color") or {}).get("rule") or running["color"]))
     templates = {
         "header_left": running.get("header_left", ""),
         "header_right": running.get("header_right", ""),
@@ -163,22 +204,61 @@ def _draw_running_chrome(
         )
     font = fitz.Font(fontfile=str(font_file)) if font_file else fitz.Font("helv")
 
+    serif_pref = bool(getattr(font, "is_serif", False))
+    candidate_pool = list(SERIF_CJK_CANDIDATES if serif_pref else SANS_CJK_CANDIDATES)
+    for extra in (*SANS_CJK_CANDIDATES, *FALLBACK_FAMILIES):
+        if extra not in candidate_pool:
+            candidate_pool.append(extra)
+    companion_box: list[tuple[Any, str] | None] = []
+    char_fonts: dict[str, tuple[Any, str]] = {}
+    used_families: list[str] = []
+
+    def font_for(ch: str) -> tuple[Any, str]:
+        if ch in char_fonts:
+            return char_fonts[ch]
+        entry: tuple[Any, str] = (font, used_family)
+        if not font.has_glyph(ord(ch)):
+            if not companion_box:
+                found: tuple[Any, str] | None = None
+                for cand in candidate_pool:
+                    if cand == used_family:
+                        continue
+                    cpath = resolve_font_file(cand, theme_dir)
+                    if cpath is None:
+                        continue
+                    try:
+                        cfont = fitz.Font(fontfile=str(cpath))
+                    except Exception:  # noqa: BLE001 - unreadable font file, try the next family
+                        continue
+                    found = (cfont, cand)
+                    break
+                companion_box.append(found)
+            comp = companion_box[0]
+            if comp is not None and comp[0].has_glyph(ord(ch)):
+                entry = comp
+        char_fonts[ch] = entry
+        return entry
+
     drawn_pages = 0
+    chrome_pages: list[int] = []
     for entry in ranges:
         section = entry["section"]
         if section.get("chrome") == "none":
             continue
         for page_number in range(entry["start"], entry["end"] + 1):
+            chrome_pages.append(page_number)
             page = doc[page_number - 1]
             # Chromium leaves an unbalanced graphics state at the end of the
             # content stream; isolate it so appended text keeps page coordinates.
             page.wrap_contents()
             rect = page.rect
-            left = margin["left"] * MM_TO_PT
-            right = rect.width - margin["right"] * MM_TO_PT
-            center = rect.width / 2
-            header_y = margin["top"] * MM_TO_PT / 2
-            footer_y = rect.height - margin["bottom"] * MM_TO_PT / 2
+            eff = tokens_module.effective_margins_mm(tokens, page_number, section.get("role"))
+            left = eff["left"] * MM_TO_PT
+            right = rect.width - eff["right"] * MM_TO_PT
+            center = rect.width / 2.0
+            geometry = chrome_geometry(tokens, rect.height)
+            header_y = geometry["header_y"]
+            footer_y = geometry["footer_y"]
             label = labels[page_number - 1] if page_number - 1 < len(labels) else ""
             page_templates = templates
             if mirror and page_number % 2 == 0:
@@ -194,12 +274,22 @@ def _draw_running_chrome(
                 nonlocal appended
                 if not text:
                     return
-                width = font.text_length(text, fontsize=size)
-                if align == "right":
-                    x -= width
-                elif align == "center":
-                    x -= width / 2
-                writer.append((x, y), text, font=font, fontsize=size)
+                runs: list[tuple[Any, str, str]] = []
+                for ch in text:
+                    fnt, fam = font_for(ch)
+                    if runs and runs[-1][0] is fnt:
+                        prev_f, prev_s, prev_fam = runs[-1]
+                        runs[-1] = (prev_f, prev_s + ch, prev_fam)
+                    else:
+                        runs.append((fnt, ch, fam))
+                widths = [fnt.text_length(s, fontsize=size) for fnt, s, _ in runs]
+                total = sum(widths)
+                cursor = x if align == "left" else (x - total if align == "right" else x - total / 2.0)
+                for (fnt, s, fam), w in zip(runs, widths):
+                    writer.append((cursor, y), s, font=fnt, fontsize=size)
+                    cursor += w
+                    if fam not in used_families:
+                        used_families.append(fam)
                 appended += 1
 
             header_left = _fill(page_templates["header_left"], document, section, label)
@@ -216,15 +306,21 @@ def _draw_running_chrome(
                 writer.write_text(page, color=color)
                 drawn_pages += 1
             wrote_header = bool(header_left or header_right)
-            wrote_footer = bool(label or footer_left or footer_right)
-            if running.get("rule", True):
+            wrote_footer = bool(footer_left or footer_center or footer_right)
+            if running.get("rule", True) and right > left:
                 if wrote_header:
-                    page.draw_line((left, margin["top"] * MM_TO_PT - 6), (right, margin["top"] * MM_TO_PT - 6),
-                                   color=color, width=0.4)
+                    ry = geometry["header_rule_y"]
+                    page.draw_line((left, ry), (right, ry), color=rule_color, width=0.4)
                 if wrote_footer:
-                    y = rect.height - margin["bottom"] * MM_TO_PT + 6
-                    page.draw_line((left, y), (right, y), color=color, width=0.4)
-    return {"font": used_family, "font_file": str(font_file) if font_file else "helv", "pages": drawn_pages}
+                    ry = geometry["footer_rule_y"]
+                    page.draw_line((left, ry), (right, ry), color=rule_color, width=0.4)
+    return {
+        "font": used_family,
+        "font_file": str(font_file) if font_file else "helv",
+        "pages": drawn_pages,
+        "fonts": used_families,
+        "page_numbers": sorted(set(chrome_pages)),
+    }
 
 
 _DASH_VARIANTS = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2212": "-"})
@@ -263,10 +359,28 @@ def _watermark_font(text: str, theme_dir: Path) -> tuple[Any, Path | None]:
     return fitz.Font("helv"), None
 
 
+def _median_watermark_luminance(page: Any) -> float:
+    """Relative luminance of the per-channel median colour in the central watermark band."""
+    import fitz
+
+    r = page.rect
+    clip = fitz.Rect(r.width * 0.2, r.height * 0.25, r.width * 0.8, r.height * 0.75)
+    pix = page.get_pixmap(dpi=36, clip=clip, colorspace=fitz.csRGB, alpha=False)
+    samples = pix.samples
+    count = len(samples) // 3
+    if count == 0:
+        return 1.0
+    mr = sorted(samples[0::3])[count // 2]
+    mg = sorted(samples[1::3])[count // 2]
+    mb = sorted(samples[2::3])[count // 2]
+    return tokens_module.relative_luminance(f"#{mr:02x}{mg:02x}{mb:02x}")
+
+
 def _draw_watermark(doc: Any, text: str, theme_dir: Path, *, angle: float = 45.0,
                     size: float = 64.0, opacity: float = 0.14,
                     color: tuple[float, float, float] = (0.72, 0.12, 0.12),
-                    dark_pages: set[int] | None = None) -> dict[str, Any]:
+                    dark_pages: set[int] | None = None,
+                    overlay: bool = True) -> dict[str, Any]:
     """Stamp one centred, rotated watermark on every page.
 
     ``Page.insert_text(rotate=...)`` only accepts multiples of 90 in PyMuPDF,
@@ -298,15 +412,17 @@ def _draw_watermark(doc: Any, text: str, theme_dir: Path, *, angle: float = 45.0
         fitted = min(fitted, effective)
         cx, cy = rect.width / 2.0, rect.height / 2.0
         page_color, page_opacity = color, opacity
-        if dark_pages and page_number in dark_pages:
-            page_color = (0.96, 0.58, 0.58)
+        median_lum = _median_watermark_luminance(page)
+        if (dark_pages and page_number in dark_pages) or median_lum < 0.18:
+            page_color = (0.92, 0.92, 0.92)
             page_opacity = max(opacity, 0.22)
             lightened_pages.append(page_number)
         writer = fitz.TextWriter(rect)
         writer.append(fitz.Point(cx - width / 2.0, cy + effective * 0.35), text,
                       font=font, fontsize=effective)
         writer.write_text(page, color=page_color, opacity=page_opacity,
-                          morph=(fitz.Point(cx, cy), fitz.Matrix(float(angle))))
+                          morph=(fitz.Point(cx, cy), fitz.Matrix(float(angle))),
+                          overlay=overlay)
         if observed_direction is None:
             for block in reversed(page.get_text("dict").get("blocks", [])):
                 for line in reversed(block.get("lines", [])):
@@ -341,6 +457,142 @@ def _draw_watermark(doc: Any, text: str, theme_dir: Path, *, angle: float = 45.0
     }
 
 
+def _norm_heading_text(value: str) -> str:
+    return unicodedata.normalize("NFKC", re.sub(r"\s+", "", value or "")).translate(_DASH_VARIANTS)
+
+
+def _page_text_lines(
+    page: Any,
+    *,
+    top_pt: float,
+    bottom_pt: float,
+    header_base: float,
+    footer_base: float,
+    exclude_chrome: bool,
+) -> list[tuple[int, int, str, tuple[float, float, float, float]]]:
+    out: list[tuple[int, int, str, tuple[float, float, float, float]]] = []
+    for b_idx, block in enumerate(page.get_text("dict").get("blocks", [])):
+        if block.get("type") != 0:
+            continue
+        for l_idx, line in enumerate(block.get("lines") or []):
+            direction = line.get("dir") or (1.0, 0.0)
+            if abs(float(direction[1])) > 0.01 or float(direction[0]) < 0.9:
+                continue  # rotated watermark or vertical text
+            bbox = tuple(float(v) for v in line["bbox"])
+            spans = line.get("spans") or []
+            origin_y = float(spans[0]["origin"][1]) if spans and spans[0].get("origin") else bbox[1]
+            if exclude_chrome and (abs(origin_y - header_base) <= 1.5 or abs(origin_y - footer_base) <= 1.5):
+                continue
+            raw = "".join(str(span.get("text") or "") for span in line.get("spans") or [])
+            if raw.strip():
+                out.append((b_idx, l_idx, raw, bbox))  # type: ignore[arg-type]
+    return out
+
+
+def find_heading_bbox(
+    page: Any,
+    text: str,
+    used_y: set[float],
+    *,
+    top_pt: float,
+    bottom_pt: float,
+    header_base: float,
+    footer_base: float,
+    exclude_chrome: bool = True,
+) -> tuple[float, float, float, float] | None:
+    """Locate a heading's first-line bbox on ``page`` by exact normalized text match.
+
+    Consumes one line group per call via ``used_y`` (set of occupied first-line
+    ``y0`` rounded to 0.1pt) so identical same-page headings resolve distinctly.
+    """
+    needle = _norm_heading_text(text)
+    if not needle:
+        return None
+    lines = _page_text_lines(page, top_pt=top_pt, bottom_pt=bottom_pt, header_base=header_base,
+                             footer_base=footer_base, exclude_chrome=exclude_chrome)
+
+    def search(casefold: bool, cross_block: bool) -> tuple[float, float, float, float] | None:
+        target = needle.casefold() if casefold else needle
+        count = len(lines)
+        for i in range(count):
+            b0, _, _, box0 = lines[i]
+            if round(box0[1], 1) in used_y:
+                continue
+            joined = ""
+            for j in range(i, min(count, i + 8)):
+                if not cross_block and lines[j][0] != b0:
+                    break
+                piece = _norm_heading_text(lines[j][2])
+                joined += piece.casefold() if casefold else piece
+                if len(joined) >= len(target):
+                    if joined == target:
+                        return (box0[0], box0[1], box0[2], box0[3])
+                    break
+        return None
+
+    for casefold, cross_block in ((False, False), (False, True), (True, True)):
+        found = search(casefold, cross_block)
+        if found is not None:
+            return found
+    return None
+
+
+def precise_outline(
+    src_pdf: Any,
+    outline_headings: list[dict[str, Any]],
+    outline_rows: list[list[Any]],
+    page_map: dict[str, int],
+    tokens: dict[str, Any],
+) -> tuple[list[list[Any]], list[int]]:
+    """Build ``set_toc`` 4-element rows with exact heading targets on the final page sequence.
+
+    Returns ``(dest_rows, fallback_indices)`` where ``fallback_indices`` lists rows
+    that fell back to the page content top because no matching heading line was found.
+    """
+    import fitz
+
+    margin = tokens["page"]["margin"]
+    bottom_offset = float(margin["bottom"]) * MM_TO_PT
+    own_doc = not hasattr(src_pdf, "page_count")
+    doc = fitz.open(src_pdf) if own_doc else src_pdf
+    dest_rows: list[list[Any]] = []
+    fallback_indices: list[int] = []
+    used: dict[int, set[float]] = {}
+    try:
+        for idx, (heading, row) in enumerate(zip(outline_headings, outline_rows)):
+            page_num = int(row[2])
+            page_obj = doc[page_num - 1] if 1 <= page_num <= doc.page_count else None
+            top_pt = float(margin["top"]) * MM_TO_PT
+            y = round(top_pt, 2)
+            if page_obj is not None:
+                ph = page_obj.rect.height
+                geometry = chrome_geometry(tokens, ph)
+                eff = tokens_module.effective_margins_mm(tokens, page_num, heading.get("role"))
+                eff_top = eff["top"] * MM_TO_PT
+                eff_bottom = eff["bottom"] * MM_TO_PT
+                used_set = used.setdefault(page_num, set())
+                bbox = find_heading_bbox(
+                    page_obj, str(heading.get("text") or ""), used_set,
+                    top_pt=eff_top, bottom_pt=ph - eff_bottom,
+                    header_base=geometry["header_y"], footer_base=geometry["footer_y"],
+                    exclude_chrome=heading.get("role") not in ("cover", "fullbleed"),
+                )
+                if bbox is not None:
+                    y = round(max(0.0, bbox[1]), 2)
+                    used_set.add(round(bbox[1], 1))
+                else:
+                    fallback_indices.append(idx)
+            else:
+                fallback_indices.append(idx)
+            dest_rows.append([int(row[0]), row[1], int(row[2]), {
+                "kind": fitz.LINK_GOTO, "to": fitz.Point(0.0, y), "zoom": 0,
+            }])
+    finally:
+        if own_doc:
+            doc.close()
+    return dest_rows, fallback_indices
+
+
 def finalize(
     src_pdf: Path,
     out_pdf: Path,
@@ -355,6 +607,7 @@ def finalize(
     language: str,
     watermark: str | None = None,
     encryption: dict[str, Any] | None = None,
+    chrome_ranges: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Apply the PDF-native layer and write the final file."""
     import fitz
@@ -363,10 +616,27 @@ def finalize(
     receipt: dict[str, Any] = {"pages": doc.page_count}
     try:
         if outline is not None:
-            doc.set_toc(outline)
+            try:
+                doc.set_toc(outline)
+            except Exception as exc:  # noqa: BLE001 - normalize PyMuPDF outline errors
+                fail(
+                    "outline_invalid",
+                    f"Could not write the bookmark outline: {type(exc).__name__}: {exc}",
+                    hint="Keep bookmark levels hierarchical (first entry level 1, no level jump above 1) "
+                         "and destinations on existing pages.",
+                    details={"reason": f"{type(exc).__name__}: {str(exc)[:200]}"},
+                )
             receipt["outline_entries"] = len(outline)
         if label_ranges:
-            doc.set_page_labels(label_ranges)
+            try:
+                doc.set_page_labels(label_ranges)
+            except Exception as exc:  # noqa: BLE001 - normalize PyMuPDF label errors
+                fail(
+                    "page_labels_invalid",
+                    f"Could not write PDF page labels: {type(exc).__name__}: {exc}",
+                    hint="Ensure label ranges have strictly increasing startpage values and valid styles.",
+                    details={"reason": f"{type(exc).__name__}: {str(exc)[:200]}"},
+                )
             receipt["label_ranges"] = len(label_ranges)
         metadata = {
             "title": str(document.get("title") or ""),
@@ -383,7 +653,8 @@ def finalize(
             receipt["lang"] = language
         except Exception as exc:  # noqa: BLE001 - non-fatal catalog edit
             receipt["lang_error"] = str(exc)[:120]
-        receipt["chrome"] = _draw_running_chrome(doc, ranges, tokens, document, labels, theme_dir)
+        chrome_input = chrome_ranges if chrome_ranges is not None else ranges
+        receipt["chrome"] = _draw_running_chrome(doc, chrome_input, tokens, document, labels, theme_dir)
         if watermark:
             from .tokens import relative_luminance
 

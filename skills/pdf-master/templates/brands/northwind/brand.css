@@ -1,5 +1,10 @@
 /* northwind — identity layer. Token variables only, no colours or geometry. */
 
-.cover-logo { max-height: 12mm; max-width: 56%; }
-.cover-kicker { color: var(--color-accent-2); }
-.cover-rule { width: 22mm; height: 2pt; }
+.cover-logo {
+  box-sizing: content-box;
+  max-height: 12mm;
+  max-width: 56%;
+  background: var(--color-surface);
+  padding: 4pt 6pt;
+  border-radius: 2pt;
+}

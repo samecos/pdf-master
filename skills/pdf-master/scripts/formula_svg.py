@@ -2,14 +2,25 @@
 # -*- coding: utf-8 -*-
 r"""Render a LaTeX math expression as a vector SVG formula for a pdf-master project.
 
-    python formula_svg.py <project> --latex "E = mc^2" [--out PATH] [--font-size 12] [--json]
+    python formula_svg.py <project> --latex "E = mc^2" [--out PATH] [--font-size PT]
+                                  [--fontset NAME] [--color ROLE|HEX | --on-dark] [--json]
 
 The expression is parsed by matplotlib mathtext (Agg backend, never a window)
 and emitted as SVG with svg.fonttype = "path", so every glyph becomes a vector
-path outline coloured with the theme's ink token. matplotlib's metadata, CSS
-block, white background rectangle, ids and xlink references are stripped; the
-result is one self-contained <svg role="img" aria-label="<latex>"> that uses
-presentation attributes only, with no external references and no scripts.
+path outline coloured with the resolved colour token (default color.ink, or a
+--color role/hex or --on-dark). matplotlib's metadata, CSS block, white
+background rectangle, ids and xlink references are stripped; the result is one
+self-contained <svg role="img" aria-label="<latex>" width="<w>pt" height="<h>pt">
+that uses presentation attributes only, with no external references and no
+scripts. The math baseline sits depth_pt above the bottom of the image box;
+inline images align it with surrounding text through
+class="formula-inline" data-depth="<depth_pt>".
+
+Default output is assets/formulas/<slug>-<sha8>.svg where <sha8> is the first
+8 hex digits of SHA-256 over the canonical render parameters (normalized latex,
+font_size, resolved hex color, fontset, dpi and fonttype). Identical parameters
+resolve to the same path; different formulas or render parameters never
+overwrite each other. Explicit --out writes exactly that path.
 
 Honest boundary
 ---------------
@@ -26,7 +37,9 @@ formula_unsupported.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
+import json
 import math
 import re
 import sys
@@ -50,9 +63,13 @@ from pdfm.project import Project, load  # noqa: E402
 
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
-PX_PER_PT = 96.0 / 72.0
 WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
                     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}
+FONTSETS = ("dejavusans", "dejavuserif", "cm", "stix", "stixsans")
+SERIF_NAME_HINTS = ("serif", "times", "georgia", "garamond", "palatino", "book antiqua", "baskerville",
+                    "cambria", "constantia", "song", "ming", "mincho", "simsun", "nsimsun")
+HEX6_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+HEX3_RE = re.compile(r"^#[0-9a-fA-F]{3}$")
 HINT = ("mathtext supports a TeX math subset such as \\frac{a}{b}, \\sqrt{x}, \\sum_{i=1}^{n} x_i and \\alpha; "
         "it has no \\begin{...} environments, no line breaks and no CJK glyphs.")
 
@@ -73,6 +90,11 @@ def _wrap_math(source: str) -> str:
     return "$" + stripped + "$"
 
 
+def _normalize_latex(source: str) -> str:
+    """Collapse whitespace runs without merging TeX control words."""
+    return re.sub(r"\s+", " ", source.strip())
+
+
 def _pt(value: str | None, fallback: float = 0.0) -> float:
     if not value:
         return fallback
@@ -83,14 +105,56 @@ def _pt(value: str | None, fallback: float = 0.0) -> float:
     return number * 0.75 if match.group(2) == "px" else number
 
 
-def _render_matplotlib(wrapped: str, font_size: float, color: str) -> bytes:
+def _default_fontset(family: str) -> str:
+    """Map a CSS body font stack to 'stix' for serif text or 'dejavusans' for sans text."""
+    families = [part.strip().strip("\"'").lower() for part in str(family or "").split(",") if part.strip()]
+    for name in families:
+        if name in ("sans-serif", "system-ui", "ui-sans-serif", "monospace"):
+            return "dejavusans"
+        if name == "serif":
+            return "stix"
+        if "sans" not in name and any(hint in name for hint in SERIF_NAME_HINTS):
+            return "stix"
+    return "dejavusans"
+
+
+def _resolve_color(tokens: dict, color_arg: str | None, on_dark: bool) -> tuple[str, str]:
+    """Return (lowercase #rrggbb, role label) for the requested colour option."""
+    colors = tokens.get("color") or {}
+    if on_dark:
+        return str(colors.get("dark_ink") or colors.get("surface") or "#ffffff").lower(), "dark_ink"
+    if color_arg is None:
+        return str(colors.get("ink") or "#1c1e21").lower(), "ink"
+    raw = color_arg.strip()
+    key = raw.lower()
+    if key.startswith("color."):
+        key = key[6:]
+    key = key.replace("-", "_")
+    if key in colors:
+        value = str(colors[key])
+        if not HEX6_RE.match(value):
+            fail("formula_color_invalid", f"Theme colour role '{raw}' is not a #RRGGBB token: {value!r}.")
+        return value.lower(), key
+    hex_value = raw
+    if HEX3_RE.match(hex_value):
+        hex_value = "#" + "".join(ch * 2 for ch in hex_value[1:])
+    if HEX6_RE.match(hex_value):
+        return hex_value.lower(), "custom"
+    fail("formula_color_invalid",
+         f"Unknown --color value {color_arg!r}: pass a theme colour role ({', '.join(sorted(colors))}) or a #RRGGBB hex.",
+         hint="Use --color ink on light surfaces or --on-dark on dark surfaces.")
+
+
+def _render_matplotlib(wrapped: str, font_size: float, color: str,
+                       fontset: str = "dejavusans") -> tuple[bytes, float]:
+    """Render to SVG paths; return (svg bytes, math baseline depth in pt below baseline)."""
     buffer = io.BytesIO()
     try:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            with matplotlib.rc_context({"svg.fonttype": "path"}):
-                mathtext.math_to_image(wrapped, buffer, prop=FontProperties(size=font_size), dpi=72,
-                                       format="svg", color=color)
+            with matplotlib.rc_context({"svg.fonttype": "path", "mathtext.fontset": fontset}):
+                depth = mathtext.math_to_image(wrapped, buffer, prop=FontProperties(size=font_size), dpi=72,
+                                               format="svg", color=color)
     except Exception as exc:  # noqa: BLE001 - matplotlib raises ValueError / ParseFatalException
         reason = " ".join(str(exc).split()) or type(exc).__name__
         fail("formula_unsupported", f"matplotlib mathtext cannot render this LaTeX expression: {reason}", hint=HINT)
@@ -99,7 +163,7 @@ def _render_matplotlib(wrapped: str, font_size: float, color: str) -> bytes:
         if "does not have a glyph" in message or "missing from font" in message:
             fail("formula_unsupported",
                  f"matplotlib mathtext cannot render some characters in this expression: {message}", hint=HINT)
-    return buffer.getvalue()
+    return buffer.getvalue(), float(depth)
 
 
 def _clean(raw: bytes, latex: str, color: str) -> tuple[etree._Element, float, float]:
@@ -131,8 +195,8 @@ def _clean(raw: bytes, latex: str, color: str) -> tuple[etree._Element, float, f
 
     root = etree.Element(f"{{{SVG_NS}}}svg", nsmap={None: SVG_NS})
     root.set("viewBox", view_box)
-    root.set("width", _fmt(width_pt * PX_PER_PT))
-    root.set("height", _fmt(height_pt * PX_PER_PT))
+    root.set("width", f"{_fmt(width_pt)}pt")
+    root.set("height", f"{_fmt(height_pt)}pt")
     root.set("role", "img")
     root.set("aria-label", latex)
     root.set("fill", color)
@@ -182,6 +246,19 @@ def _slug(latex: str) -> str:
     return cleaned
 
 
+def _param_sha8(normalized_latex: str, font_size: float, color: str, fontset: str) -> str:
+    key = {
+        "latex": _wrap_math(normalized_latex),
+        "font_size": round(float(font_size), 4),
+        "color": color.lower(),
+        "fontset": fontset,
+        "dpi": 72,
+        "fonttype": "path",
+    }
+    blob = json.dumps(key, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()[:8]
+
+
 def _resolve_out(project: Project, out: str | None, default_rel: Path) -> Path:
     root = project.root.resolve()
     if out:
@@ -207,30 +284,47 @@ def main() -> int:
         description="Render a LaTeX math expression as a vector SVG formula for a pdf-master project.")
     parser.add_argument("project", help="Project directory")
     parser.add_argument("--latex", required=True, help='LaTeX math expression, e.g. "E = mc^2"')
-    parser.add_argument("--out", help="Output SVG path inside the project (default: assets/formulas/<slug>.svg)")
-    parser.add_argument("--font-size", type=float, default=12.0, help="Font size in pt (default: 12)")
+    parser.add_argument("--out", help="Output SVG path inside the project (default: assets/formulas/<slug>-<sha8>.svg)")
+    parser.add_argument("--font-size", type=float, default=None,
+                        help="Font size in pt (default: theme typography.body.size)")
+    parser.add_argument("--fontset", default=None, help=f"mathtext fontset: {', '.join(FONTSETS)} (default: stix for serif body, dejavusans for sans)")
+    colour_group = parser.add_mutually_exclusive_group()
+    colour_group.add_argument("--color", dest="color", default=None,
+                              help="Theme colour role (ink, accent, ink_muted, surface, ...) or #RRGGBB hex (default: color.ink)")
+    colour_group.add_argument("--on-dark", action="store_true",
+                              help="Bake color.dark_ink (light ink for dark surfaces) into the SVG")
     parser.add_argument("--json", action="store_true", help="Print a JSON receipt")
     args = parser.parse_args()
 
     project = load(args.project)
-    latex = args.latex.strip()
+    latex = _normalize_latex(args.latex)
     if not latex:
         fail("formula_unsupported", "The LaTeX expression is empty.",
              hint='Pass a non-empty math expression, e.g. --latex "E = mc^2".')
-    font_size = float(args.font_size)
+    tokens = tokens_module.load(project.theme)
+
+    font_size = (float(tokens["typography"]["body"]["size"])
+                 if args.font_size is None else float(args.font_size))
     if not math.isfinite(font_size) or not 4.0 <= font_size <= 96.0:
         fail("formula_font_size_invalid", f"--font-size must be between 4 and 96 pt, got {args.font_size!r}.")
-    tokens = tokens_module.load(project.theme)
-    ink = tokens["color"]["ink"]
 
-    raw = _render_matplotlib(_wrap_math(latex), font_size, ink)
-    root, width_pt, height_pt = _clean(raw, latex, ink)
+    fontset = args.fontset.strip().lower() if args.fontset else _default_fontset(tokens["typography"]["body"]["family"])
+    if fontset not in FONTSETS:
+        fail("formula_fontset_invalid", f"--fontset must be one of {', '.join(FONTSETS)}, got {args.fontset!r}.")
+
+    color_hex, color_role = _resolve_color(tokens, args.color, bool(args.on_dark))
+
+    raw, depth = _render_matplotlib(_wrap_math(latex), font_size, color_hex, fontset)
+    root, width_pt, height_pt = _clean(raw, latex, color_hex)
     payload = (etree.tostring(root, encoding="unicode") + "\n").encode("utf-8")
 
-    target = _resolve_out(project, args.out, Path("assets") / "formulas" / f"{_slug(latex)}.svg")
+    default_rel = Path("assets") / "formulas" / f"{_slug(latex)}-{_param_sha8(latex, font_size, color_hex, fontset)}.svg"
+    target = _resolve_out(project, args.out, default_rel)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(payload)
+    if not target.is_file() or target.read_bytes() != payload:
+        target.write_bytes(payload)
 
+    depth_pt = round(float(depth), 2)
     receipt = {
         "ok": True,
         "path": project.rel(target),
@@ -238,10 +332,15 @@ def main() -> int:
         "bytes": len(payload),
         "width_pt": width_pt,
         "height_pt": height_pt,
+        "depth_pt": depth_pt,
+        "font_size": round(font_size, 4),
+        "fontset": fontset,
+        "color": color_hex,
+        "color_role": color_role,
     }
     project.record("formula_svg.py", sys.argv[1:], {"path": receipt["path"], "bytes": len(payload)})
     emit(receipt, args.json, human=(
-        f"Formula written: {receipt['path']} ({width_pt}x{height_pt} pt, {len(payload)} bytes)"
+        f"Formula written: {receipt['path']} ({width_pt}x{height_pt} pt, depth {depth_pt} pt, {fontset}, {color_hex})"
     ))
     return 0
 

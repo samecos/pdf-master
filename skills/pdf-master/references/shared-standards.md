@@ -101,12 +101,50 @@ Closed key set; an unknown key is an error.
 ### 2.7 Inline SVG
 
 - `<svg class="chart-svg" role="img" aria-label="…" viewBox="…">` or `diagram-svg`.
-  `role="img"` and a non-empty `aria-label` are required.
+  `role="img"` and a non-empty `aria-label` are required. `vocabulary.json` and
+  `pdf_project.py components --json` are the exact allowed class and attribute list.
 - Text inside SVG stays real `<text>` so it remains selectable.
-- No `<script>`, `<foreignObject>`, `<image>` or external references inside SVG.
+- Colour shapes and strokes with `currentColor` (inherits the surrounding text
+  colour, including dark-variant sections) or `var(--color-*)` token variables via
+  presentation attributes (`fill`, `stroke`, `color`, `fill-opacity`,
+  `stroke-width` on `<svg>` or its children). Do not write literal hex colours or
+  `style=` attributes inside `<svg>`; appearance belongs to theme tokens.
+- Never place `<script>`, `<style>`, `<foreignObject>`, `<image>` or `<iframe>`
+  inside `<svg>`, and never use SMIL animation/mutation tags (`<set>`, `<animate>`
+  and related elements): an inline `<style>` is a document-level stylesheet, not
+  scoped to the SVG. Event attributes (`on*`) and `style=` are forbidden on every
+  SVG element.
+- `href` / `xlink:href` and `url(...)` references inside inline SVG may only
+  reference local `#id` fragments (such as `<use href="#shape-id">` or
+  `fill="url(#grad-id)">`); external URLs, network `url(...)` and `xml:base` are
+  errors.
 - Prefer `chart_svg.py` for data charts so colours and type follow the tokens.
+  Formula SVG files produced by `formula_svg.py` are placed with `<img>` (see §2.8),
+  not pasted as inline `<svg>`.
 
-### 2.8 Tables
+### 2.8 Formulas
+
+- Generate math with `formula_svg.py` (vector path outlines, not selectable text;
+  see `scripts/README.md` §Figures for flags, defaults and receipt keys). Define
+  every symbol in the surrounding prose or the formula caption, and give the
+  `<img>` an `alt` that states the expression.
+- Inline math inside a sentence uses
+  `<img class="formula-inline" data-depth="<depth_pt>" src="assets/formulas/<slug>-<sha8>.svg" alt="…">`
+  directly inside its `<p>` with `depth_pt` taken from the tool receipt. Never put
+  `vertical-align` or `style=` on the `<p>`.
+- Display math uses `<figure class="figure formula">` containing `<img>` and an
+  optional `<figcaption>` explaining what the formula expresses. Add `text-center`
+  on the `<figure>` to centre it. Formula figures are never numbered as `"图 N"` /
+  `"Figure N"` and are never matched against stock or photo collections.
+- For formulas placed on a dark surface (`variant: dark` section or a dark panel),
+  generate with `--on-dark` (or `--color` with a light token role) so the glyphs
+  are baked in a light colour; `<img>`-referenced SVG cannot inherit page
+  `currentColor`.
+- Keep single Greek letters or simple symbols as raw Unicode text in prose when
+  they are ordinary characters; reserve `formula_svg.py` for real math notation
+  such as fractions, roots, sums, integrals and multi-symbol relations.
+
+### 2.9 Tables
 
 - Header cells carry `scope`; numeric columns are right-aligned (`data-align="right"`
   or class `num`).
@@ -130,19 +168,57 @@ Closed key set; an unknown key is an error.
 - A project may add `theme/overrides.css` for a genuinely local need. Everything a
   second document would reuse belongs in a template workspace instead.
 - Fonts: static families only. A variable font renders as Type 3 outlines and the
-  checker warns.
-- Running chrome and page labels are token-driven. Page-label prefixes must be ASCII.
+  checker warns. Inline `<strong>`/`<b>` text uses `--font-strong` (a static bold CJK
+  sans stack); `--font-body`, `--font-heading` and `--font-strong` are prefixed by a
+  generated `"Pdfm Punct"` family that routes Chinese punctuation through
+  `unicode-range` to installed static CJK faces when available — do not redefine
+  that family in theme CSS. Never request `font-weight` >= 600 on SimSun/NSimSun
+  (prints at regular stroke weight, `cjk_bold_ineffective` warning) or on KaiTi /
+  STZhongsong / variable `Noto Serif SC` / `Noto Sans SC` (Type 3 outlines).
+- Custom font files live in `theme/fonts/`. In theme CSS reference them only with
+  project-root-relative `url("theme/fonts/<file>.ttf")` or
+  `url("theme/fonts/<file>.otf")` (in `@font-face` `src` or other properties) — no
+  `data:` URLs (`external_resource` error), no `../` or absolute paths, no query or
+  `#` suffixes, and no network URLs. The builder rewrites `url("theme/fonts/…")` to
+  `url("../theme/fonts/…")` inside `build/` and also emits static non-variable
+  `@font-face` rules for `.ttf`/`.otf` files in `theme/fonts/` that fontTools can parse
+  (unreadable files, `.ttc` collections and `fvar` fonts are skipped; author
+  `@font-face` rules in theme layers come later and override generated ones). Prefer
+  TrueType `.ttf` for body/heading text: on Chromium a CFF `.otf` loaded via
+  `@font-face` renders as Type 3 outlines (`font_type3` warning). For running chrome,
+  `running.font` is still matched separately by `theme/fonts/` file stem.
+- Running chrome and page labels are token-driven. `running.color` must reach 4.5:1
+  against both `color.surface` and effective `color.surface_alt`. `page_labels`
+  entries support only `role`, `style` and optional `start` (integer >= 1); Generate
+  labels have no `prefix` key (`prefix` exists only in `pdf_edit.py labels`).
 
 ## 5. Page Physics
 
-- Every section starts on a new page unless `break: none`. `break: odd` inserts a
-  blank verso page when needed; that blank page is intentional.
+- Every section starts on a new page unless `break: none`. Physical odd pages
+  (`1, 3, …`) are recto pages and physical even pages (`2, 4, …`) are verso pages.
+  `break: odd` starts a section on a physical recto page by having the machine
+  insert a blank verso page when needed; that blank page carries no running
+  header/footer and hides its page label while the numbering count advances.
 - Headings never end a page. Paragraphs keep `orphans: 2` / `widows: 2`. Figures,
   callouts, KPI rows, columns, grids, cards and code blocks never split.
-- The running header and footer are drawn after rendering from `running.*` tokens;
-  sections with `chrome: none` show neither.
+- The running header and footer are drawn after rendering from `running.*` tokens
+  inside the page's effective margins (including any binding `page.gutter` on the
+  physical spine side, matching `@page :left`/`:right`, with `mirror` swapping
+  left/right slots on even physical pages). On a page shared by `break: none`
+  sections, at most one chrome is drawn, owned by the section of the page's first
+  body block; `chrome: none` omits running chrome only when every section on the
+  page sets `chrome: none` (as cover, colophon and full-bleed roles do by default).
+- `label: none` counts pages but hides both the page label and the printed page
+  number; it does not reset the active numbering sequence, so returning to
+  `label: inherit` resumes continuous numbering without repeating labels. Only an
+  explicit `label: roman` or `label: decimal` or a new matching `page_labels` role
+  starts a new numbered sequence at its `start`. Headings in `content/` start at
+  `h2` below the section's single `h1` and never skip a level (`h2` → `h3`).
+- PDF bookmarks cover headings within `outline.depth` outside
+  `outline.exclude_roles`, keep a hierarchy without skipped levels and land on
+  the heading's first line on its resolved page, never a fixed page offset.
 - Cover and full-bleed sections use zero-margin named pages; their content manages
-  its own padding.
+  its own padding, and content on these pages must still stay inside the physical sheet.
 
 ## 6. Fail-Closed Authoring
 

@@ -9,7 +9,7 @@ A style is a reusable visual direction: type scale, colour roles, surface temper
 | `swiss-minimal` | Grid, sans type, heavy black rules, one signal colour, generous white space | Design-led briefings, product overviews |
 | `technical-deepdive` | Dense and scannable: monospace labels, tinted panels, compact tables | Engineering docs, architecture notes, API guides |
 | `consulting-decision` | Decision memo: conclusion in the subtitle, heavy rules, strong tables | Board memos, investment papers, recommendations |
-| `academic` | Scholarly: Song body at 1.5 spacing, sober black and grey, formal figures | Papers, theses, research reports |
+| `academic` | Scholarly: Song body with open leading, bold sans headings, sober black and grey, formal figures | Papers, theses, research reports |
 
 ## 1. How to Choose
 

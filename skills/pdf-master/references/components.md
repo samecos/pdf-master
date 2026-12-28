@@ -24,6 +24,7 @@ python3 "${SKILL_DIR}/scripts/pdf_project.py" components --json
 | `timeline` | `div.timeline` | Ordered milestones. Children: `div.timeline-item[data-state]` (`done`, `current`, `upcoming`). |
 | `figure` | `figure.figure[data-size]` | An image, chart or plate with an optional caption. `data-size`: `small`, `medium`, `large`, `full`. |
 | `chart` | `figure.figure.chart` | A vector chart: an SVG file from `chart_svg.py` or inline `svg.chart-svg`. |
+| `formula` | `figure.figure.formula` | A display math formula from `formula_svg.py`; never auto-numbered as `"图 N"` and never matched as a photo. Inline math uses `<img class="formula-inline" data-depth="…">` in prose. |
 | `bleed` | `figure.figure.bleed[data-edge]` | An image reaching one or more page edges. `data-edge`: `left`, `right`, `top`, `bottom`, `all`. |
 | `plate` | `figure.figure.plate` | A full-column illustration without a caption frame. |
 | `quote` | `blockquote.quote` | An attributed quotation; Markdown `>` produces it. Add `cite` for the source. |

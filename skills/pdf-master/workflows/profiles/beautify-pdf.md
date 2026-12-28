@@ -33,12 +33,9 @@ python3 "${SKILL_DIR}/scripts/build_document.py" "<project_path>" --json
 python3 "${SKILL_DIR}/scripts/beautify_check.py" "<project_path>" --source sources/<stem>.md --json
 ```
 
-`beautify_check.py` compares the source Markdown with the built document and fails on
-a changed heading set or order, missing numbers, or a text volume outside
-`0.97–1.08` of the source. It writes `analysis/beautify_inventory.json` and
-`validation/beautify_report.json`.
+`beautify_check.py` compares the source Markdown with the built document and fails on a changed heading sequence or order (`heading_set_changed`, `heading_order_changed`), a changed number multiset after symmetric exclusion of builder auto-furniture (`numbers_missing` or `numbers_extra`), or a text volume (`char_ratio`) outside `0.97–1.08` of the source (`text_volume_changed`). Source Markdown is parsed with the same markdown-it engine as the builder, so fenced and indented code blocks and escaped `\#` lines are not headings while numbers inside code blocks still count, pipe delimiter rows add no text, and image `alt` text stays out of body text. It writes `analysis/beautify_inventory.json` and `validation/beautify_report.json`.
 
-- A failure means the authored text diverged: fix `content/`, rebuild, re-run. Do not relax the ratios to make a failure pass; if the source conversion is the problem, say so.
+- A failure means the heading sequence, number multiset or text volume differs from the source conversion: first check whether the source Markdown conversion or the checker's furniture accounting distorted the comparison. Never edit `content/` wording, drop source text or pad `content/` just to move `char_ratio` into `0.97–1.08`, and do not relax the ratios to make a failure pass. When the conversion or the checker is the cause, fix the conversion or checker and re-run `import-sources` / `build_document.py`; when the authored text genuinely omitted, added or altered source content, restore the exact source wording in `content/`, rebuild and re-run. Report any genuine source element you could not carry over verbatim with the reason instead of editing `content/` to chase the metric.
 - Then run `pdf_project.py quick-verify` and the bounded visual check of Quick Mode §4.
 - Report both receipts. A document that passes the design gate but not the fidelity gate is not deliverable.
 

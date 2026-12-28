@@ -4,9 +4,9 @@
 implemented at `78cce4b`; the original design baseline was `fd4e01f`. This document now
 records the implemented behaviour and its acceptance criteria rather than proposed work.
 The current [tool contracts](../skills/pdf-master/scripts/README.md) and
-[routing](../skills/pdf-master/workflows/routing.md) remain authoritative. Acceptance
-regressions and remediation status are tracked in the
-[acceptance issue register](zh/visuals-and-delivery-issues.md).
+[routing](../skills/pdf-master/workflows/routing.md) remain authoritative.
+See the [follow-up at `0671e98`](visuals-and-delivery-recheck.md) for ISSUE-10 through
+ISSUE-21 and the [first-round register](zh/visuals-and-delivery-issues.md) for ISSUE-01 through ISSUE-09.
 
 **User outcome.** Give the agent a report, a folder of photographs and a brand
 guide. It should lay out the document, match pictures to claims and flag uncertain

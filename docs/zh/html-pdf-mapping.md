@@ -21,9 +21,9 @@
 
 | 特性 | 标签 | 说明 |
 |---|---|---|
-| 标题层级 | Native | 每节一个一级标题；层级跳跃由 `heading_level_skip` 警告 |
+| 标题层级 | Native | 每节一个一级标题；从壳标题 `h1`（或前一标题）起发生层级跳跃时由 `heading_level_skip` 报错误 |
 | 标题断行 | Native | 章节标题与封面标题自动均衡各行；末行只剩一个字时报告 `title_last_line_short`（建议性） |
-| 书签大纲 | Native | 从清单与页码映射重建；检查一致性（`outline_mismatch`） |
+| 书签大纲 | Native | 从清单与页码映射重建，规整跳级层级并写入标题首行精确落点；检查一致性（`outline_mismatch`），落点偏离标题行时报告 `outline_dest_off_target`（警告） |
 | 目录 | Native | 生成时带引导点、可用链接与印刷页码；检查链接目标（`toc_link_mismatch`） |
 | 页面标签 | Native | 通过 PDF 页面标签范围支持罗马、十进制与字母样式；前缀仅限 ASCII |
 | 印刷页码 | Native | 按标签规则绘制；`page_label_mismatch` 检查它们 |

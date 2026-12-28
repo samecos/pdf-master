@@ -42,6 +42,8 @@ TODO_RE = re.compile(r"<!--\s*pdfm:todo\b(.*?)-->", re.S | re.I)
 SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 WINDOWS_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
 CSS_URL_RE = re.compile(r"url\(\s*['\"]?([^'\")]+)['\"]?\s*\)", re.I)
+CSS_URL_PARTS_RE = re.compile(r"""url\(\s*(?P<q>['"]?)(?P<u>.*?)(?P=q)\s*\)""", re.I)
+FONT_MIME = {".ttf": "font/ttf", ".otf": "font/otf"}
 CN_DIGITS = "零一二三四五六七八九"
 
 
@@ -205,6 +207,8 @@ def _number_captions(html: str, prefix_figure: str, prefix_table: str, figure_no
     """Prefix unnumbered captions with running figure/table numbers."""
     container = markdown.parse_fragment(html)
     for figure in container.iter("figure"):
+        if "formula" in (figure.get("class") or "").split():
+            continue
         caption = figure.find("figcaption")
         if caption is None:
             continue
@@ -318,6 +322,23 @@ def _resolve_figures(
         css_class = (figure.get("class") or "").split()
         svg_is_chart = svg is not None and (bool(svg.get("data-chart")) or
                                             "chart-svg" in (svg.get("class") or "").split())
+        src_ref = _project_reference(src) if src else None
+        img_classes = (img.get("class") or "").split() if img is not None else []
+        is_formula = (
+            "formula" in css_class
+            or "formula-inline" in img_classes
+            or (src_ref is not None and src_ref.lower().startswith("assets/formulas/") and src_ref.lower().endswith(".svg"))
+        )
+        is_inline_diagram = img is None and svg is not None and not svg_is_chart and "chart" not in css_class
+        figure.set("data-pdfm-figure", figure_id)
+        if is_formula or is_inline_diagram:
+            # Formulas and hand-authored inline diagrams without <img> are not replaceable
+            # photo placements: keep them out of figure_records (consumed by match-figures,
+            # figure inventory and preview figure matching) and skip binding overrides.
+            if is_formula and "formula" not in css_class:
+                css_class = [*css_class, "formula"]
+                figure.set("class", " ".join(css_class))
+            continue
         intent_hint = "data" if ("chart" in css_class or svg_is_chart) else "factual"
         aspect: float | None = None
         if src:
@@ -372,7 +393,6 @@ def _resolve_figures(
             focus_text = figures_module.format_focus(binding.get("focus"))
             if focus_text:
                 figure.set("data-pdfm-figure-focus", focus_text)
-        figure.set("data-pdfm-figure", figure_id)
         final_imgs = list(figure.iter("img"))
         final_img = final_imgs[0] if final_imgs else None
         final_src = (final_img.get("src") or "").strip() if final_img is not None else None
@@ -468,6 +488,7 @@ def _parse_sections(project: Project, tokens: dict[str, Any],
             number = str(spec)
 
         # Bindings resolve before numbering so a bound caption keeps its running figure number.
+        records_before = len(figure_records)
         body_html = _resolve_figures(rendered.html, sid, project, bindings, seen_figure_ids, issues, figure_records)
         body_html, figure_no, table_no = _number_captions(
             body_html, prefix_figure, prefix_table, figure_no, table_no
@@ -475,10 +496,12 @@ def _parse_sections(project: Project, tokens: dict[str, Any],
         issues.extend(vocabulary.validate_html(body_html, section=sid))
         resolved = markdown.parse_fragment(body_html)
         image_refs = [image.get("src") or "" for image in resolved.iter("img")]
-        captions = [_element_text(figure.find("figcaption")) if figure.find("figcaption") is not None else ""
-                    for figure in resolved.iter("figure")]
-        for record, text in zip(figure_records[-len(captions):] if captions else [], captions):
-            record["caption"] = text
+        section_records = {record["id"]: record for record in figure_records[records_before:]}
+        for figure_el in resolved.iter("figure"):
+            caption_el = figure_el.find("figcaption")
+            record = section_records.get(figure_el.get("data-pdfm-figure") or "")
+            if record is not None and caption_el is not None:
+                record["caption"] = _element_text(caption_el)
         body_html = _rewrite_paths(body_html, rel)
         container = markdown.parse_fragment(body_html)
 
@@ -572,8 +595,131 @@ def _ensure_title(html: str, section: Section, shell: Path) -> str:
     return markdown.serialize(container)
 
 
+def _rewrite_font_urls(css: str) -> str:
+    """Rebase project-root-relative ``theme/fonts/`` URLs for inline ``<style>`` in ``build/``.
+
+    Only URLs whose normalized path stays under ``theme/fonts/`` are rewritten to
+    ``../theme/fonts/<file>`` (quotes preserved); everything else is left verbatim so
+    ``checks_static`` continues to judge on-disk theme CSS.
+    """
+    def repl(match: re.Match) -> str:
+        raw = match.group("u")
+        quote = match.group("q") or ""
+        u = raw.strip()
+        if not u or u.startswith(("#", "/", "\\", "//")) or SCHEME_RE.match(u) or WINDOWS_ABS_RE.match(u):
+            return match.group(0)
+        path_part = u.split("#", 1)[0].split("?", 1)[0].strip().replace("\\", "/")
+        if not path_part:
+            return match.group(0)
+        normalized = posixpath.normpath(path_part)
+        if normalized == "theme/fonts" or not normalized.startswith("theme/fonts/"):
+            return match.group(0)
+        if normalized.startswith("../") or normalized.endswith("/.."):
+            return match.group(0)
+        return f"url({quote}../{normalized}{quote})"
+
+    return CSS_URL_PARTS_RE.sub(repl, css)
+
+
+def _font_name(name_table: Any) -> str:
+    for name_id in (16, 1):
+        records = [r for r in name_table.names if r.nameID == name_id]
+        records.sort(key=lambda r: 0 if (r.platformID == 3 and r.langID == 0x409)
+                    else (1 if (r.platformID == 1 and r.langID == 0) else 2))
+        for record in records:
+            try:
+                text = record.toUnicode().strip()
+            except Exception:  # noqa: BLE001 - malformed name record
+                continue
+            if text:
+                return text
+    return ""
+
+
+def _theme_font_face_css(project: Project) -> str:
+    """Generate deterministic static ``@font-face`` rules for fonts in ``theme/fonts/``.
+
+    Unreadable files, ``.ttc`` collections and variable (``fvar``) fonts are skipped so
+    bad bytes never break builds or trigger failing browser font loads.
+    """
+    fonts_dir = theme_module.fonts_dir(project.theme)
+    if not fonts_dir.is_dir():
+        return ""
+    try:
+        from fontTools.ttLib import TTFont
+    except Exception:  # noqa: BLE001 - optional parser guard
+        return ""
+
+    candidates = sorted(
+        (p for p in fonts_dir.iterdir() if p.is_file() and p.suffix.lower() in (".ttf", ".otf")),
+        key=lambda p: (p.name.lower(), p.name),
+    )
+    rules: dict[tuple[str, int, str], str] = {}
+    with tokens_module._quiet_fonttools():
+        for path in candidates:
+            font = None
+            try:
+                with open(path, "rb") as stream:
+                    font = TTFont(stream, lazy=True)
+                    if "fvar" in font or "name" not in font:
+                        continue
+                    family = _font_name(font["name"])
+                    if not family:
+                        continue
+                    os2 = font["OS/2"] if "OS/2" in font else None
+                    head = font["head"] if "head" in font else None
+                    fs_selection = int(os2.fsSelection) if os2 is not None else 0
+                    mac_style = int(head.macStyle) if head is not None else 0
+                    weight = int(os2.usWeightClass) if os2 is not None and 1 <= int(os2.usWeightClass) <= 1000 else (
+                        700 if (mac_style & 1) or (fs_selection & 0x20) else 400)
+                    italic = bool((fs_selection & 0x0001) or (mac_style & 0x02) or (fs_selection & 0x0200))
+                    font_style = "italic" if italic else "normal"
+                    key = (family.casefold(), weight, font_style)
+                    if key in rules:
+                        continue
+                    fmt = "truetype" if path.suffix.lower() == ".ttf" else "opentype"
+                    rel = posix(Path("theme/fonts") / path.name)
+                    rules[key] = (
+                        "@font-face {\n"
+                        f'  font-family: "{tokens_module._css_string(family)}";\n'
+                        f"  font-weight: {weight};\n"
+                        f"  font-style: {font_style};\n"
+                        f'  src: url("{tokens_module._css_string(rel)}") format("{fmt}");\n'
+                        "}"
+                    )
+            except Exception:  # noqa: BLE001 - corrupt or unsupported font bytes
+                continue
+            finally:
+                if font is not None:
+                    tokens_module._close_tt_font(font)
+    return "\n".join(rules[key] for key in sorted(rules))
+
+
+def _inline_style_fonts(css_text: str, project: Project) -> str:
+    """Inline local ``theme/fonts`` URLs in ``<style>`` as data URIs for ``--standalone``."""
+    root_resolved = project.root.resolve()
+
+    def repl(match: re.Match) -> str:
+        u = match.group("u").strip()
+        if not u or u.startswith(("#", "/", "\\")) or u.lower().startswith("data:"):
+            return match.group(0)
+        if SCHEME_RE.match(u) or WINDOWS_ABS_RE.match(u):
+            return match.group(0)
+        ref = u.split("#", 1)[0].split("?", 1)[0].strip()
+        target = (project.build / ref).resolve()
+        if not target.is_relative_to(root_resolved) or not target.is_file():
+            return match.group(0)
+        mime = FONT_MIME.get(target.suffix.lower())
+        if not mime:
+            return match.group(0)
+        payload = base64.b64encode(target.read_bytes()).decode("ascii")
+        return f'url("data:{mime};base64,{payload}")'
+
+    return CSS_URL_PARTS_RE.sub(repl, css_text)
+
+
 def _inline_assets(html: str, project: Project) -> str:
-    """Embed local images as data URIs for a standalone HTML file."""
+    """Embed local images and fonts as data URIs for a standalone HTML file."""
     root = lxml.html.fromstring(html)
     for image in root.iter("img"):
         src = (image.get("src") or "").strip()
@@ -585,6 +731,9 @@ def _inline_assets(html: str, project: Project) -> str:
         mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         payload = base64.b64encode(target.read_bytes()).decode("ascii")
         image.set("src", f"data:{mime};base64,{payload}")
+    for style_el in root.iter("style"):
+        if style_el.text:
+            style_el.text = _inline_style_fonts(style_el.text, project)
     return lxml.html.tostring(root, encoding="unicode", doctype="<!doctype html>")
 
 
@@ -752,6 +901,7 @@ def build(
     standalone: bool = False,
     probe: bool = False,
     write: bool = True,
+    blank_before: list[str] | None = None,
 ) -> dict[str, Any]:
     """Build ``build/document.html`` and ``build/manifest.json``.
 
@@ -770,10 +920,14 @@ def build(
     headings = _headings(sections)
     toc_entries = _toc_entries(sections)
 
+    blank_set = set(blank_before or [])
     labels_by_id: dict[str, str] = {}
     if page_map:
         count = page_count or max(page_map.values())
-        labels = pagemap.page_labels([s.record() for s in sections], tokens, page_map, count)
+        inserted_blank_pages = sorted({page_map[sid] - 1 for sid in blank_set
+                                       if sid in page_map and page_map[sid] > 1})
+        labels = pagemap.page_labels([s.record() for s in sections], tokens, page_map, count,
+                                     blank_pages=inserted_blank_pages)
         for heading in headings:
             page = page_map.get(heading["id"])
             labels_by_id[heading["id"]] = labels[page - 1] if page and page <= len(labels) else ""
@@ -787,6 +941,8 @@ def build(
     rendered: list[str] = []
     shells: list[Path] = []
     for section in sections:
+        if section.id in blank_set:
+            rendered.append('<div class="pdfm-blank" data-pdfm-blank="1" aria-hidden="true"></div>')
         body = section.body
         if TOC_PLACEHOLDER_RE.search(body):
             body = TOC_PLACEHOLDER_RE.sub(lambda _m: toc_html, body)
@@ -808,13 +964,20 @@ def build(
             f'data-break="{section.break_}">{html}</section>'
         )
 
-    css_parts = [f"/* page */\n{tokens_module.page_css(tokens)}",
-                 f"/* tokens */\n{tokens_module.css_variables(tokens)}"]
+    css_parts: list[str] = []
+    theme_font_css = _theme_font_face_css(project)
+    if theme_font_css:
+        css_parts.append(f"/* fonts: generated from theme/fonts/ */\n{theme_font_css}")
+    punct_font_css = tokens_module.punctuation_font_css()
+    if punct_font_css:
+        css_parts.append(f"/* fonts: CJK punctuation routing */\n{punct_font_css}")
+    css_parts.extend([f"/* page */\n{tokens_module.page_css(tokens)}",
+                      f"/* tokens */\n{tokens_module.css_variables(tokens)}"])
     css_parts.extend(f"/* layer: {name} */\n{text}" for name, text in theme_module.css_layers(project.theme))
     figure_css = figures_module.binding_css(figures_module.load_bindings(project))
     if figure_css:
         css_parts.append(f"/* figures: generated from assets/{figures_module.FIGURES_FILE} */\n{figure_css}")
-    style = "\n".join(css_parts)
+    style = _rewrite_font_urls("\n".join(css_parts))
     title = str(document.get("title") or project.name)
     language = str(document.get("language") or "zh-CN")
     html = (

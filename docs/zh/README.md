@@ -12,6 +12,7 @@
 | [项目定位与能力边界](project-positioning.md) | [docs/project-positioning.md](../project-positioning.md) |
 | [技术设计](technical-design.md) | [docs/technical-design.md](../technical-design.md) |
 | [排版、配图、换图与交付实施交接书](visuals-and-delivery.md) | [docs/visuals-and-delivery.md](../visuals-and-delivery.md) |
+| [排版、配图、换图与交付复验清单](visuals-and-delivery-recheck.md) | [docs/visuals-and-delivery-recheck.md](../visuals-and-delivery-recheck.md) |
 | [分页 HTML 到 PDF 的能力映射](html-pdf-mapping.md) | [docs/html-pdf-mapping.md](../html-pdf-mapping.md) |
 
 ## 如何保持同步

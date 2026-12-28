@@ -30,7 +30,7 @@
       },
       "heading": {
         "family": "\"Palatino Linotype\", \"Book Antiqua\", Georgia, \"Source Han Serif SC\", \"Noto Serif CJK SC\", SimSun, \"STSong\", serif",
-        "weight": 700
+        "weight": 400
       },
       "scale": {
         "h1": 30,
@@ -48,7 +48,7 @@
       "ink": "#211a16",
       "ink_muted": "#6a5f56",
       "accent": "#a43e24",
-      "accent_2": "#2f6157",
+      "accent_2": "#a43e24",
       "surface": "#fbf8f3",
       "surface_alt": "#f1ebe0",
       "rule": "#d8cfc2",

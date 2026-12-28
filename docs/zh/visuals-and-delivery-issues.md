@@ -1,5 +1,15 @@
 # PDF Master 实战验收缺陷与整改清单
 
+> **本轮派工请看 [`0671e98` 复验与整改清单](visuals-and-delivery-recheck.md)。** 首轮 ISSUE-01 至 ISSUE-09 的整改记录保留在下方。补测发现的 ISSUE-10 至 ISSUE-21 单独跟踪，以下分组链接直达各批任务。
+
+| 优先级 | 编号 | 处理范围 |
+|---|---|---|
+| P0 | [ISSUE-10 至 ISSUE-13](visuals-and-delivery-recheck.md#issue-10-发布失败却覆盖了上一版-pdf) | 发布失败回滚、预览切换图位、事实图误批、审阅后变更 |
+| P1 | [ISSUE-14 至 ISSUE-19](visuals-and-delivery-recheck.md#issue-14-换图重建失败却声称分页已验证) | 重建结果、首次撤销、不锁定选项、密码混用、母版预览、柱图比例 |
+| P2 | [ISSUE-20 至 ISSUE-21](visuals-and-delivery-recheck.md#issue-20-流程图的四个空框无法说明步骤) | 示例流程图标注、中文封面断行 |
+
+## 首轮整改存档 · ISSUE-01 至 ISSUE-09
+
 > **用途**：面向研发团队的缺陷跟踪与整改派工单，对应实施交接书 [visuals-and-delivery.md](visuals-and-delivery.md) 的验收核查结果。  
 > **说明**：本文件为中文验收缺陷单，直接供开发团队逐项修复；如需按 [language.md](../rules/language.md) 纳入正式双语文档体系，可在整改合入时补充英文对应件并更新索引。
 

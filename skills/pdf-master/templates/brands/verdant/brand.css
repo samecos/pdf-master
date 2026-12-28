@@ -1,6 +1,11 @@
 /* verdant — identity layer. Token variables only, no colours or geometry. */
 
-.cover-logo { max-height: 15mm; max-width: 55%; }
-.cover-kicker { color: var(--color-accent-2); }
-.cover-rule { background: var(--color-accent-2); height: 2pt; }
+.cover-logo {
+  box-sizing: content-box;
+  max-height: 15mm;
+  max-width: 55%;
+  background: var(--color-surface);
+  padding: 4pt 6pt;
+  border-radius: 2pt;
+}
 h1.section-title { letter-spacing: 0.01em; }

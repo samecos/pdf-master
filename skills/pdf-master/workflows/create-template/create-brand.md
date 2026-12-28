@@ -25,7 +25,7 @@ The confirmed brief from [`create-template`](../create-template.md) Step 3 and t
 
 ## Rules
 
-- **Measured contrast.** Every text role must reach 4.5:1 against `surface` and `surface_alt`; `on_accent` against `accent`. Verify with `pdfm.tokens.contrast_ratio` and record the worst ratio in the README.
+- **Measured contrast.** Every text role should reach 4.5:1 against `surface` and `surface_alt` as a craft target; `on_accent` against `accent` (and `running.color` against `surface`/`surface_alt`) is also machine-enforced by `tokens.validate` (`theme_invalid`). Verify craft pairs with `pdfm.tokens.contrast_ratio` and record the worst ratio in the README; see `scripts/README.md` §Theme Tokens and Fonts for the exact validated pairs.
 - **Static fonts.** Never list a variable family; on many machines it degrades to Type 3 outlines.
 - **Logo hygiene.** A vector logo: explicit `viewBox`, `width`, `height`, `role="img"`, `aria-label`, static fills, no scripts, no external references. It must stay legible on `surface_alt` and on white.
 - **Identity truth only.** No page margins, no numbering, no component rules.

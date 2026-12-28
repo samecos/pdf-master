@@ -33,10 +33,10 @@
       },
       "heading": {
         "family": "Georgia, \"Source Han Serif SC\", \"Noto Serif CJK SC\", \"Songti SC\", SimSun, serif",
-        "weight": 700
+        "weight": 400
       },
       "mono": {
-        "family": "Consolas, \"Courier New\", monospace",
+        "family": "Consolas, \"Courier New\", \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", monospace",
         "size": 9
       },
       "scale": {

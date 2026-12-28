@@ -7,6 +7,7 @@ links to it or points to it. Update this table in the same change that moves a r
 |---|---|---|
 | Content contract | [`references/shared-standards.md`](../../skills/pdf-master/references/shared-standards.md) | Canonical authoring form and boundaries tools cannot judge; checkers report against it |
 | Editorial craft | [`references/executor.md`](../../skills/pdf-master/references/executor.md) | Argument, structure, rhythm, visual restraint, writing rules |
+| Visual review | [`references/visual-review.md`](../../skills/pdf-master/references/visual-review.md) | Opt-in visual-review rubric, draft-binding prerequisites, contact-sheet and full-size page inspection protocol, and review result schema; craft rules stay owned by `references/executor.md`, stage steps by `workflows/stages/visual-review.md` |
 | Routing | [`workflows/routing.md`](../../skills/pdf-master/workflows/routing.md) | Sole route and profile selector; route documents own their steps |
 | Vocabulary | [`scripts/pdfm/data/vocabulary.json`](../../skills/pdf-master/scripts/pdfm/data/vocabulary.json) | Enforced by `pdfm/vocabulary.py`, `builder.py` and the checkers; `references/components.md` is a map, `pdf_project.py components --json` prints it |
 | Token schema | [`scripts/pdfm/tokens.py`](../../skills/pdf-master/scripts/pdfm/tokens.py) | Defaults, validation and CSS projection; `references/template-designer.md` documents the shape for template authors |

@@ -43,7 +43,7 @@ from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 from pdfm import builder, cli, figure_match, figures as figures_module, pagemap, pipeline  # noqa: E402
 from pdfm import project as project_module  # noqa: E402
 from pdfm.console import emit  # noqa: E402
-from pdfm.errors import PdfmError, fail  # noqa: E402
+from pdfm.errors import EXIT_CHECK_FAILED, PdfmError, fail  # noqa: E402
 from pdfm.project import Project  # noqa: E402
 from preview_server import store as annotation_store  # noqa: E402
 
@@ -433,7 +433,7 @@ def _vision_lookup(vision: Any, request: dict[str, Any]) -> tuple[str | None, di
         return None, None, False
     response, errored = figure_match._lookup_vision(vision, request)
     if response is None and isinstance(vision, dict) and vision.get("verdict"):
-        if not vision.get("request_id") or vision.get("request_id") == request.get("request_id"):
+        if figure_match._response_matches_request(vision, request, require_binding=True):
             response = vision
     if errored:
         return None, None, True
@@ -646,10 +646,14 @@ def build_proposal(project: Project, figure_selector: Any, action: str, options:
         current_revision = int(existing.get("revision") or 1)
         prior = [item for item in history if isinstance(item, dict) and item.get("asset")
                  and int(item.get("revision") or 0) < current_revision]
-        if not prior:
+        initial = existing.get("initial_snapshot") if isinstance(existing.get("initial_snapshot"), dict) else None
+        if initial is not None and not initial.get("asset"):
+            initial = None
+        if not prior and initial is None:
             fail("figure_undo_unavailable", f"Figure '{figure_id}' has no earlier revision to undo to.",
                  hint="Undo needs at least one previous revision in the binding history.")
-        previous = max(prior, key=lambda item: int(item.get("revision") or 0))
+        restoring_initial = not prior
+        previous = initial if restoring_initial else max(prior, key=lambda item: int(item.get("revision") or 0))
         restored = dict(state)
         for key in ("asset", "fit", "focus", "aspect", "source", "caption", "alt"):
             if key in previous:
@@ -665,7 +669,13 @@ def build_proposal(project: Project, figure_selector: Any, action: str, options:
             fail("figure_asset_missing", f"Previous asset '{restored.get('asset')}' for figure '{figure_id}' is missing.",
                  hint="Restore the original file under assets/ or replace the figure instead.")
         state = restored
-        state["locked"] = False if options.get("no_lock") else True
+        if restoring_initial:
+            # Original unbound placement had no caption/alt binding overrides; let HTML supply them verbatim.
+            restored["caption"] = str(previous.get("caption_override") or "")
+            restored["alt"] = str(previous.get("alt_override") or "")
+            state["locked"] = False if options.get("no_lock") else bool(previous.get("locked", False))
+        else:
+            state["locked"] = False if options.get("no_lock") else True
 
     # -- fit/aspect common validation and after view -------------------------
     fit = state.get("fit") if state.get("fit") in figures_module.FITS else "contain"
@@ -707,8 +717,14 @@ def build_proposal(project: Project, figure_selector: Any, action: str, options:
         plan_for_vision["crop"] = {"fit": fit, "focus": focus, "aspect": aspect}
         vision_request_payload = figure_match.vision_request(
             plan_for_vision, _vision_source_candidate(figure_id, new_asset_rel or "", new_image), figure_id=figure_id)
-        verdict, _response, errored = _vision_lookup(vision, vision_request_payload)
-        if errored:
+        verdict, response, errored = _vision_lookup(vision, vision_request_payload)
+        contradiction = (figure_match._vision_contradiction(response, plan_for_vision)
+                         if isinstance(response, dict) and verdict == "match" else None)
+        if contradiction is not None:
+            code, message = contradiction
+            vision_status = "mismatch"
+            review.append({"code": code, "severity": "error", "message": message})
+        elif errored:
             vision_status = "error"
             review.append({"code": "vision_provider_error", "severity": "error",
                            "message": "The vision provider failed; the replacement needs review."})
@@ -763,6 +779,28 @@ def build_proposal(project: Project, figure_selector: Any, action: str, options:
         originals.append(str(existing["asset"]))
     if entry.get("asset") and str(entry["asset"]) not in originals:
         originals.append(str(entry["asset"]))
+    if existing and existing.get("initial_snapshot") and isinstance(existing.get("initial_snapshot"), dict):
+        entry["initial_snapshot"] = json.loads(json.dumps(existing["initial_snapshot"], ensure_ascii=False))
+    elif existing is None and action != "undo":
+        original_source = before_state.get("source") if isinstance(before_state.get("source"), dict) else None
+        initial_snapshot = _snapshot({
+            "asset": before_state.get("asset"),
+            "fit": before_state.get("fit") or "contain",
+            "focus": before_state.get("focus") or [0.5, 0.5],
+            "aspect": before_state.get("aspect"),
+            "source": original_source,
+            "caption": figure.get("caption") or "",
+            "alt": figure.get("alt") or "",
+            "locked": bool(before_state.get("locked", False)),
+            "status": "approved",
+        }, revision=0, action="initial", ts=now_iso(), request_id=None,
+            reason="Original unbound placement snapshot")
+        initial_snapshot["asset_sha256"] = _asset_file_sha(project, before_state.get("asset"))
+        initial_snapshot["attribution"] = str((original_source or {}).get("attribution") or "")
+        initial_snapshot["license"] = str((original_source or {}).get("license") or "")
+        initial_snapshot["caption_override"] = ""
+        initial_snapshot["alt_override"] = ""
+        entry["initial_snapshot"] = initial_snapshot
     entry["originals"] = originals
     snapshot = _snapshot(entry, revision=new_revision, action=action, ts=now_iso(), request_id=request_id,
                         reason=entry["reason"])
@@ -1100,27 +1138,29 @@ def _pagination(proposal: dict[str, Any], before_info: dict[str, Any], after_inf
             elif before_fp[index] != after_fp[index]:
                 changed.append(number)
     old_page = proposal["before"].get("page")
-    new_page = _figure_page(after_info, figure_id) if after_info else None
+    new_page = _figure_page(after_info, figure_id) if (verified and after_info) else None
     affected = set(changed) | set(added) | set(removed)
-    for page in (old_page, new_page):
-        if isinstance(page, int) and not isinstance(page, bool) and page >= 1:
-            affected.add(page)
+    if verified:
+        for page in (old_page, new_page):
+            if isinstance(page, int) and not isinstance(page, bool) and page >= 1:
+                affected.add(page)
+    section_after = _section_range(after_info or {}, section_id) if verified and after_info else None
     result: dict[str, Any] = {
         "before_pages": before_pages,
-        "after_pages": after_pages,
-        "page_delta": (after_pages - before_pages) if isinstance(before_pages, int) and isinstance(after_pages, int) else None,
-        "changed_pages": sorted(changed),
-        "added_pages": sorted(added),
-        "removed_pages": sorted(removed),
-        "affected_pages": sorted(affected),
+        "after_pages": after_pages if verified else None,
+        "page_delta": (after_pages - before_pages) if verified and isinstance(before_pages, int) and isinstance(after_pages, int) else None,
+        "changed_pages": sorted(changed) if verified else [],
+        "added_pages": sorted(added) if verified else [],
+        "removed_pages": sorted(removed) if verified else [],
+        "affected_pages": sorted(affected) if verified else [],
         "figure_page_before": old_page,
         "figure_page_after": new_page,
         "section_pages_before": _section_range(before_info, section_id),
-        "section_pages_after": _section_range(after_info or {}, section_id),
+        "section_pages_after": section_after,
         "verified": bool(verified),
-        "page_map": (after_info or {}).get("page_map") or {},
-        "labels": (after_info or {}).get("labels") or [],
-        "outline": (after_info or {}).get("outline") or [],
+        "page_map": ((after_info or {}).get("page_map") or {}) if verified else {},
+        "labels": ((after_info or {}).get("labels") or []) if verified else (before_info.get("labels") or []),
+        "outline": ((after_info or {}).get("outline") or []) if verified else (before_info.get("outline") or []),
     }
     if error:
         result["error"] = error
@@ -1352,6 +1392,17 @@ def _cleanup_upload(project: Project, proposal: dict[str, Any]) -> None:
         pass
 
 
+def _rebuild_recovery(project: Project, figure_id: str) -> dict[str, str]:
+    return {
+        "undo_command": f"python figure_assets.py {project.root} undo {figure_id} --confirm --json",
+        "rebuild_command": f"python pdf_project.py quick-verify {project.root} --json",
+        "message": (
+            "The new binding is already saved, but the rebuilt draft failed verification and was not "
+            "published. Undo the binding change with undo_command, or fix the image size/crop and run rebuild_command."
+        ),
+    }
+
+
 def apply_proposal(project: Project, proposal: dict[str, Any], *, output_dir: Any = None,
                    annotation_id: str | None = None) -> dict[str, Any]:
     """Write the proposed revision atomically, rebuild the draft and report pagination."""
@@ -1372,20 +1423,30 @@ def apply_proposal(project: Project, proposal: dict[str, Any], *, output_dir: An
     entries = [item for item in record.get("figures", []) if item.get("id") != proposal["figure_id"]]
     entries.append(proposal["proposed_binding"])
     figures_module.write_record(project, {"schema": figures_module.FIGURES_SCHEMA, "figures": entries})
+    recovery = _rebuild_recovery(project, proposal["figure_id"])
     try:
         report = pipeline.quick_verify(project, with_preview=True)
     except PdfmError as exc:
         fail("figure_rebuild_failed",
              f"Figure '{proposal['figure_id']}' was written as revision {proposal['proposed_revision']} "
              f"but the draft rebuild failed: {exc.message}",
-             hint="Resolve the rebuild error, then run quick-verify again; the binding is already recorded.",
-             details={"figure_id": proposal["figure_id"], "revision": proposal["proposed_revision"],
-                      "cause": exc.code})
-    _cleanup_upload(project, proposal)
-    after_info = _render_info(project)
-    changed = after_info.get("fingerprints") is not None and before_info.get("fingerprints") is not None
+             hint=recovery["message"],
+             exit_code=EXIT_CHECK_FAILED,
+             details={"figure_id": proposal["figure_id"], "version": proposal["proposed_revision"],
+                      "revision": proposal["proposed_revision"], "binding_written": True,
+                      "status": "rebuild_failed", "cause": exc.code, "recovery": recovery})
+    except Exception as exc:  # noqa: BLE001 - rebuild exceptions after binding write need recovery context
+        fail("figure_rebuild_failed",
+             f"Figure '{proposal['figure_id']}' was written as revision {proposal['proposed_revision']} "
+             f"but the draft rebuild raised {type(exc).__name__}: {exc}",
+             hint=recovery["message"],
+             exit_code=EXIT_CHECK_FAILED,
+             details={"figure_id": proposal["figure_id"], "version": proposal["proposed_revision"],
+                      "revision": proposal["proposed_revision"], "binding_written": True,
+                      "status": "rebuild_failed", "recovery": recovery})
+    verified_ok = report.get("status") == "passed"
     verification = {
-        "ok": report.get("status") == "passed",
+        "ok": verified_ok,
         "status": report.get("status"),
         "failed_step": report.get("failed_step"),
         "errors": list(report.get("errors") or [])[:10],
@@ -1397,8 +1458,43 @@ def apply_proposal(project: Project, proposal: dict[str, Any], *, output_dir: An
                    for key in ("schema", "source", "render", "settings")}
         if isinstance(report.get("inputs"), dict) else None,
     }
+    if not verified_ok:
+        error_codes = [str(item.get("code")) for item in verification["errors"]
+                       if isinstance(item, dict) and item.get("code")]
+        error_info = {
+            "code": "figure_rebuild_failed",
+            "message": f"Binding revision {proposal['proposed_revision']} was written, but draft rebuild "
+                       f"failed at step {verification.get('failed_step') or 'verify'}; pagination is unverified.",
+            "hint": recovery["message"],
+            "verification_codes": error_codes[:10],
+        }
+        receipt = _base_receipt(project, proposal, dry_run=False, applied=False, status="rebuild_failed")
+        receipt["ok"] = False
+        receipt["binding_written"] = True
+        receipt["version"] = proposal["proposed_revision"]
+        receipt["pagination"] = _pagination(proposal, before_info, None, verified=False, error=error_info)
+        receipt["side_by_side"] = str(write_side_by_side(project, proposal, output_dir))
+        receipt["pages"] = None
+        receipt["labels"] = receipt["pagination"].get("labels") or []
+        receipt["outline"] = receipt["pagination"].get("outline") or []
+        receipt["page_map"] = {}
+        receipt["verification"] = verification
+        receipt["figure"] = None
+        receipt["error"] = error_info
+        receipt["hint"] = recovery["message"]
+        receipt["recovery"] = recovery
+        if annotation_id:
+            receipt["annotation_id"] = annotation_id
+        if receipt["side_by_side"]:
+            receipt["evidence"] = {"side_by_side": receipt["side_by_side"]}
+        return receipt
+    _cleanup_upload(project, proposal)
+    after_info = _render_info(project)
+    pagination_verified = bool(verification.get("ok")) and after_info.get("pages") is not None
     receipt = _base_receipt(project, proposal, dry_run=False, applied=True, status="applied")
-    receipt["pagination"] = _pagination(proposal, before_info, after_info, verified=changed)
+    receipt["binding_written"] = True
+    receipt["version"] = proposal["proposed_revision"]
+    receipt["pagination"] = _pagination(proposal, before_info, after_info, verified=pagination_verified)
     receipt["side_by_side"] = str(write_side_by_side(project, proposal, output_dir))
     receipt["pages"] = receipt["pagination"].get("after_pages")
     receipt["labels"] = receipt["pagination"].get("labels") or []
@@ -1466,23 +1562,32 @@ def _applied_request_in_history(project: Project, request_id: str) -> dict[str, 
 def _already_applied(project: Project, request_id: str, item: dict[str, Any] | None = None,
                      entry: dict[str, Any] | None = None) -> dict[str, Any]:
     figure_id = (item or {}).get("figure_id") or (entry or {}).get("id")
+    revision = int((entry or {}).get("revision") or (item or {}).get("expected_revision") or 0) or None
     return {
         "ok": True,
         "schema": ASSET_SCHEMA,
         "tool": TOOL,
         "figure_id": figure_id,
-        "section": (item or {}).get("section"),
+        "section": (item or {}).get("section") or (entry or {}).get("section"),
         "action": (item or {}).get("action"),
         "request_id": request_id,
         "dry_run": False,
         "applied": False,
+        "binding_written": False,
         "status": "already_applied",
         "message": f"Request '{request_id}' was already applied; nothing changed.",
+        "revision_before": revision,
+        "revision_after": revision,
+        "version": revision,
         "annotation_id": (item or {}).get("id"),
     }
 
 
 def request_options(item: dict[str, Any], cli_options: dict[str, Any]) -> dict[str, Any]:
+    if "no_lock" in item and not isinstance(item["no_lock"], bool):
+        fail("figure_request_invalid", "Recorded figure request no_lock must be a boolean.",
+             details={"no_lock": item.get("no_lock")})
+    item_no_lock = item.get("no_lock", False)
     options: dict[str, Any] = {
         "section": item.get("section"),
         "upload": item.get("upload"),
@@ -1497,10 +1602,45 @@ def request_options(item: dict[str, Any], cli_options: dict[str, Any]) -> dict[s
         "vision": cli_options.get("vision"),
         "confirm": bool(cli_options.get("confirm")),
         "confirm_crop_loss": bool(cli_options.get("confirm_crop_loss")),
-        "no_lock": bool(cli_options.get("no_lock")),
+        "no_lock": True if cli_options.get("no_lock") else bool(item_no_lock),
         "file": None,
     }
     return options
+
+
+def _validate_request_context(item: dict[str, Any], action: str) -> None:
+    """Reject a stored request whose fields disagree with its recorded preview context."""
+    request_id = item.get("request_id") or item.get("id")
+    ctx = item.get("preview_context")
+    if ctx is None and not item.get("preview_token"):
+        return
+    mismatches: list[str] = []
+    if ctx is None:
+        return
+    if not isinstance(ctx, dict):
+        fail("figure_request_invalid", f"Request '{request_id}' preview_context must be an object.",
+             details={"reason": "preview_context_type", "request_id": request_id})
+    if ctx.get("figure_id") != item.get("figure_id"):
+        mismatches.append("figure_id")
+    if ctx.get("action") != action:
+        mismatches.append("action")
+    if ctx.get("expected_revision") is not None and item.get("expected_revision") is not None \
+            and ctx.get("expected_revision") != item.get("expected_revision"):
+        mismatches.append("expected_revision")
+    if ctx.get("draft_digest") and item.get("draft_digest") and ctx.get("draft_digest") != item.get("draft_digest"):
+        mismatches.append("draft_digest")
+    expected_params = ctx.get("parameters")
+    if isinstance(expected_params, dict):
+        actual_params = annotation_store.canonical_parameters(action, item)
+        for key in sorted(set(expected_params) | set(actual_params)):
+            if expected_params.get(key) != actual_params.get(key):
+                mismatches.append(f"parameters.{key}")
+    if mismatches:
+        fail("figure_request_invalid",
+             f"Request '{request_id}' fields do not match its recorded preview context: {', '.join(mismatches)}.",
+             hint="Record a fresh request from a preview of the intended figure.",
+             details={"reason": "preview_context_mismatch", "mismatches": mismatches,
+                      "request_id": request_id})
 
 
 def service_request(project: Project, request_ref: Any, options: dict[str, Any], *, dry_run: bool = False,
@@ -1560,6 +1700,10 @@ def service_request(project: Project, request_ref: Any, options: dict[str, Any],
     action = str(item.get("action") or "").strip().lower()
     if action not in ACTIONS:
         fail("figure_action_invalid", f"Request '{request_id}' has unknown action '{action}'.")
+    if "no_lock" in item and not isinstance(item["no_lock"], bool):
+        fail("figure_request_invalid", f"Request '{request_id}' no_lock must be a boolean.",
+             details={"reason": "no_lock_type", "no_lock": item.get("no_lock")})
+    _validate_request_context(item, action)
     request_opts = request_options(item, options)
     if action == "replace" and not request_opts.get("upload"):
         fail("figure_upload_missing", f"Request '{request_id}' has no uploaded file.",
@@ -1718,8 +1862,13 @@ def _human_summary(payload: dict[str, Any]) -> str:
                          f"(min {res.get('min_dpi')})")
     pagination = payload.get("pagination") or {}
     if pagination:
-        lines.append(f"  pages: {pagination.get('before_pages')} -> {pagination.get('after_pages')}; "
-                     f"changed {pagination.get('changed_pages')}; affected {pagination.get('affected_pages')}")
+        if pagination.get("verified"):
+            lines.append(f"  pages: {pagination.get('before_pages')} -> {pagination.get('after_pages')}; "
+                         f"changed {pagination.get('changed_pages')}; affected {pagination.get('affected_pages')}")
+        else:
+            lines.append(f"  pages: unverified (before {pagination.get('before_pages')}; pagination not verified)")
+    if payload.get("hint"):
+        lines.append(f"  hint: {payload['hint']}")
     if payload.get("side_by_side"):
         lines.append(f"  side-by-side: {payload['side_by_side']}")
     for reason in payload.get("review_reasons") or []:
@@ -1808,6 +1957,8 @@ def main() -> int:
             "request_id": payload.get("request_id"),
         })
     emit(payload, args.json, human=_human_summary(payload))
+    if payload.get("ok") is False:
+        return EXIT_CHECK_FAILED
     return 0
 
 

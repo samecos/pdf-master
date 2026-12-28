@@ -18,10 +18,12 @@ that rebuilds the built-in index from the manifests on disk.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import re
 import shutil
 import sys
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -236,6 +238,12 @@ def validate_workspace(kind: str, root: Path, manifest: dict[str, Any]) -> dict[
             tokens_module.validate(tokens_module.merge(tokens_module.default_tokens(), tokens))
         except Exception as exc:  # noqa: BLE001 - reported
             problems.append(f"tokens: {exc}")
+    running_decl = manifest.get("running")
+    if running_decl is not None:
+        if not isinstance(running_decl, dict):
+            problems.append("running: top-level running must be an object")
+        elif kind != "brand" and running_decl:
+            problems.append("running: top-level running is only owned by a brand workspace (put it in tokens.running instead)")
     css = root / LAYER_CSS[kind]
     if css.is_file():
         files.append(css.name)
@@ -278,7 +286,9 @@ def _load_applied(theme_dir: Path) -> dict[str, Any]:
     path = theme_dir / APPLIED_FILE
     if path.is_file():
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("layers"), dict):
+                return data
         except json.JSONDecodeError:
             pass
     return {"schema": "pdf-master-applied/1", "layers": {}}
@@ -288,25 +298,157 @@ def _read_raw_tokens(theme_dir: Path) -> dict[str, Any]:
     path = theme_dir / tokens_module.THEME_FILE
     if not path.is_file():
         return tokens_module.default_tokens()
-    return json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}
 
 
 def _undo_layer(raw: dict[str, Any], layer: dict[str, Any]) -> None:
-    for path, previous in layer.get("tokens", {}).items():
-        if previous is None:
+    """Conditionally undo one legacy layer's token contributions (never overwrites edits)."""
+    values = layer.get("values") or {}
+    previous = layer.get("previous") if "previous" in layer else layer.get("tokens", {})
+    previous = previous or {}
+    for path, prev_val in previous.items():
+        current = _get_path(raw, path)
+        expected = values.get(path, _get_path(raw, path))
+        if values and current != expected:
+            continue
+        if prev_val is None:
             _del_path(raw, path)
         else:
-            _set_path(raw, path, previous)
+            _set_path(raw, path, prev_val)
 
 
-def apply_layers(project: Any, roots: dict[str, Path], with_skeleton: bool) -> dict[str, Any]:
-    """Apply at most one workspace per kind in fixed precedence order."""
-    project.theme.mkdir(parents=True, exist_ok=True)
-    applied = _load_applied(project.theme)
-    raw = _read_raw_tokens(project.theme)
-    receipts: list[dict[str, Any]] = []
-    warnings: list[str] = []
+def _normalize_old_layer(kind: str, layer: dict[str, Any], raw: dict[str, Any],
+                         project_assets: dict[str, Any]) -> dict[str, Any]:
+    """Normalize an ``applied.json`` layer entry (migrating legacy pre-values records in memory)."""
+    legacy_tokens = layer.get("tokens") if isinstance(layer.get("tokens"), dict) else {}
+    if isinstance(layer.get("values"), dict):
+        values = copy.deepcopy(layer["values"])
+        previous = {p: v for p, v in (layer.get("previous") or {}).items() if v is not None}
+    else:
+        values = {p: _get_path(raw, p) for p in legacy_tokens if _get_path(raw, p) is not None}
+        previous = {p: v for p, v in legacy_tokens.items() if v is not None}
+    installed = [str(x) for x in (layer.get("installed") or [])]
+    if isinstance(layer.get("asset_keys"), dict):
+        asset_keys = dict(layer["asset_keys"])
+    elif kind == "brand":
+        installed_set = set(installed)
+        asset_keys = {
+            slot: val for slot, val in project_assets.items()
+            if isinstance(val, str) and val.startswith("assets/brand/") and (val in installed_set or slot == "logo")
+        }
+    else:
+        asset_keys = {}
+    asset_previous = {k: v for k, v in (layer.get("asset_previous") or {}).items() if v is not None}
+    return {
+        "root": str(layer.get("root") or ""),
+        "id": str(layer.get("id") or ""),
+        "name": str(layer.get("name") or ""),
+        "version": str(layer.get("version") or "1.0.0"),
+        "values": values,
+        "previous": previous,
+        "asset_keys": asset_keys,
+        "asset_previous": asset_previous,
+        "tokens": dict(previous),
+        "installed": installed,
+        "skeleton_files": [str(x) for x in (layer.get("skeleton_files") or [])],
+        "applied": str(layer.get("applied") or ""),
+    }
 
+
+def _planned_installed(project: Any, kind: str, root: Path, asset_keys: dict[str, str]) -> list[str]:
+    installed = [project.rel(project.theme / LAYER_CSS[kind])]
+    if kind == "layout":
+        for role in SHELL_ROLES:
+            if (root / "roster" / f"{role}.html").is_file():
+                installed.append(project.rel(project.theme / "layout" / f"{role}.html"))
+    if kind == "brand":
+        installed.extend(asset_keys.values())
+    return installed
+
+
+def _unflatten(paths: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for path, value in paths.items():
+        node = out
+        parts = path.split(".")
+        for part in parts[:-1]:
+            nxt = node.setdefault(part, {})
+            if not isinstance(nxt, dict):
+                node[part] = {}
+                nxt = node[part]
+            node = nxt
+        node[parts[-1]] = copy.deepcopy(value)
+    return out
+
+
+def _prior_token_value(path: str, layers: dict[str, dict[str, Any]], fallback: Any) -> Any:
+    """Trace a current raw value back through old layer records to its non-layer baseline."""
+    for kind in reversed(PRECEDENCE):
+        layer = layers.get(kind)
+        if layer and path in layer["values"] and layer["values"][path] == fallback:
+            return layer["previous"].get(path)
+    return fallback
+
+
+def _managed_delete_target(project: Any, rel: str) -> Path | None:
+    """Return the absolute file path for a managed artifact relative path, or None if not managed."""
+    norm = rel.replace("\\", "/")
+    if norm.startswith("theme/layout/") and norm.count("/") == 2 and norm.endswith(".html") and ".." not in norm:
+        target = (project.theme / "layout" / norm.split("/")[-1]).resolve()
+        if target.parent == (project.theme / "layout").resolve():
+            return target
+        return None
+    if norm.startswith("assets/brand/") and norm.count("/") == 2 and ".." not in norm:
+        target = (project.assets / "brand" / norm.split("/")[-1]).resolve()
+        if target.parent == (project.assets / "brand").resolve():
+            return target
+        return None
+    if norm in {f"theme/{name}" for name in LAYER_CSS.values()} and ".." not in norm:
+        target = (project.theme / norm.split("/")[-1]).resolve()
+        if target.parent == project.theme.resolve():
+            return target
+    return None
+
+
+def apply_layers(
+    project: Any,
+    roots: dict[str, Path],
+    with_skeleton: bool = False,
+    remove: Iterable[str] = (),
+) -> dict[str, Any]:
+    """Apply and/or remove template layers atomically with cross-call PRECEDENCE replay.
+
+    Phase 1 validates every workspace, preflights skeleton conflicts and computes the
+    complete merged state in memory (zero filesystem writes). Phase 2 writes files,
+    removes stale managed files and commits tokens, project.json and applied.json.
+    """
+    roots = {k: Path(v) for k, v in roots.items()}
+    remove_set = set(remove)
+    unknown = (set(roots) | remove_set) - set(KINDS)
+    if unknown:
+        fail("template_kind_conflict", f"Unknown template kind(s): {', '.join(sorted(unknown))}.")
+    overlap = set(roots) & remove_set
+    if overlap:
+        fail("template_kind_conflict",
+             f"Cannot apply and remove the same layer kind(s) in one call: {', '.join(sorted(overlap))}.")
+    if not roots and not remove_set:
+        fail("no_template", "Pass at least one of --style, --layout, --brand or --deck, or --remove KIND.")
+
+    # -- Phase 1: pure in-memory planning and validation -----------------------
+    applied_old = _load_applied(project.theme)
+    old_layers_raw = applied_old.get("layers") or {}
+    raw = copy.deepcopy(_read_raw_tokens(project.theme))
+    proj_assets: dict[str, Any] = copy.deepcopy(project.data.get("assets") or {})
+    if not isinstance(proj_assets, dict):
+        proj_assets = {}
+    old_layers = {
+        k: _normalize_old_layer(k, old_layers_raw[k], raw, proj_assets)
+        for k in PRECEDENCE if k in old_layers_raw and isinstance(old_layers_raw[k], dict)
+    }
+    active_kinds = [k for k in PRECEDENCE if (k in old_layers or k in roots) and k not in remove_set]
+
+    manifests: dict[str, dict[str, Any]] = {}
     for kind in PRECEDENCE:
         if kind not in roots:
             continue
@@ -314,80 +456,237 @@ def apply_layers(project: Any, roots: dict[str, Path], with_skeleton: bool) -> d
         manifest = _read_manifest(kind, root)
         validation = validate_workspace(kind, root, manifest)
         if not validation["ok"]:
-            fail("template_invalid", f"{kind} workspace '{manifest['id']}' has {len(validation['problems'])} problem(s).",
+            fail("template_invalid",
+                 f"{kind} workspace '{manifest['id']}' has {len(validation['problems'])} problem(s).",
                  details={"problems": validation["problems"]})
-        previous = applied["layers"].get(kind)
-        if previous:
-            _undo_layer(raw, previous)
-        changed: dict[str, Any] = {}
-        for path, value in _flatten(manifest.get("tokens", {})).items():
-            changed[path] = _get_path(raw, path)
-            _set_path(raw, path, value)
+        manifests[kind] = manifest
+
+    skeleton_sources: list[Path] = []
+    if "deck" in roots and with_skeleton:
+        skeleton_dir = roots["deck"] / "skeleton"
+        if skeleton_dir.is_dir():
+            skeleton_sources = [p for p in sorted(skeleton_dir.iterdir())
+                                if p.is_file() and p.suffix.lower() in (".md", ".html")]
+        conflicts = [project.rel(project.content / p.name) for p in skeleton_sources
+                     if (project.content / p.name).exists() or (project.content / p.name).is_symlink()]
+        if conflicts:
+            fail("skeleton_conflict",
+                 f"{len(conflicts)} skeleton target(s) already exist and would not be overwritten: "
+                 + ", ".join(conflicts),
+                 hint="Move or rename the existing content files first, or apply without --with-skeleton.",
+                 details={"conflicts": conflicts})
+
+    new_recs: dict[str, dict[str, Any]] = {}
+    for kind in active_kinds:
+        if kind not in roots:
+            new_recs[kind] = copy.deepcopy(old_layers[kind])
+            continue
+        root = roots[kind]
+        manifest = manifests[kind]
+        values = _flatten(manifest.get("tokens") or {})
         running = manifest.get("running")
         if isinstance(running, dict):
-            for path, value in _flatten(running, "running").items():
-                changed[path] = _get_path(raw, path)
-                _set_path(raw, path, value)
-        tokens_module.validate(tokens_module.merge(tokens_module.default_tokens(), raw))
+            values.update(_flatten(running, "running"))
+        asset_keys: dict[str, str] = {}
+        if kind == "brand":
+            for name, relative in (manifest.get("assets") or {}).items():
+                asset_keys[name] = project.rel(project.assets / "brand" / Path(relative).name)
+        prior = old_layers.get(kind)
+        prior_values = prior["values"] if prior else {}
+        prior_prev = prior["previous"] if prior else {}
+        previous: dict[str, Any] = {}
+        for path in values:
+            if prior and path in prior_values:
+                if path in prior_prev:
+                    previous[path] = prior_prev[path]
+            else:
+                cur = _get_path(raw, path)
+                base_val = _prior_token_value(path, old_layers, cur)
+                if base_val is not None:
+                    previous[path] = base_val
+        prior_asset_keys = prior["asset_keys"] if prior else {}
+        prior_asset_prev = prior["asset_previous"] if prior else {}
+        asset_previous: dict[str, Any] = {}
+        for slot in asset_keys:
+            if prior and slot in prior_asset_keys:
+                if slot in prior_asset_prev:
+                    asset_previous[slot] = prior_asset_prev[slot]
+            else:
+                cur_a = proj_assets.get(slot)
+                base_a = cur_a
+                for ok in reversed(PRECEDENCE):
+                    ol = old_layers.get(ok)
+                    if ol and slot in ol["asset_keys"] and ol["asset_keys"][slot] == cur_a:
+                        base_a = ol["asset_previous"].get(slot)
+                        break
+                if base_a is not None:
+                    asset_previous[slot] = base_a
+        installed = _planned_installed(project, kind, root, asset_keys)
+        new_recs[kind] = {
+            "root": posix(root), "id": manifest["id"], "name": manifest["name"],
+            "version": str(manifest.get("version", "1.0.0")),
+            "values": values, "previous": previous,
+            "asset_keys": asset_keys, "asset_previous": asset_previous,
+            "tokens": dict(previous), "installed": installed,
+            "skeleton_files": ([project.rel(project.content / p.name) for p in skeleton_sources]
+                               if kind == "deck" and with_skeleton else []),
+            "applied": datetime.now().astimezone().isoformat(timespec="seconds"),
+        }
 
-        installed: list[str] = []
-        css = root / LAYER_CSS[kind]
+    merged_old: dict[str, Any] = {}
+    for kind in PRECEDENCE:
+        if kind in old_layers:
+            merged_old.update(old_layers[kind]["values"])
+    merged_new: dict[str, Any] = {}
+    for kind in PRECEDENCE:
+        if kind in new_recs:
+            merged_new.update(new_recs[kind]["values"])
+
+    # theme.json on disk is in tokens.save's stored form (derived-equal cover/color
+    # keys omitted); compare against old layer values projected to the same form.
+    try:
+        expected_old_stored = tokens_module.stored_tokens(_unflatten(merged_old))
+    except Exception:  # noqa: BLE001 - fall back to raw merge projection
+        expected_old_stored = _unflatten(merged_old)
+
+    for path in sorted(set(merged_old) | set(merged_new)):
+        old_expected = _get_path(expected_old_stored, path)
+        if path in merged_new:
+            written_now = any(path in new_recs[k]["values"] for k in roots if k in new_recs)
+            if not written_now and path in merged_old and _get_path(raw, path) != old_expected:
+                continue  # user-edited value managed only by retained layers: preserve
+            _set_path(raw, path, merged_new[path])
+        else:
+            if _get_path(raw, path) != old_expected:
+                continue  # user edited this token after the previous apply: preserve
+            source_prev: dict[str, Any] = {}
+            for kind in PRECEDENCE:
+                layer = old_layers.get(kind)
+                if layer and path in layer["values"]:
+                    source_prev = layer["previous"]
+            if path in source_prev:
+                _set_path(raw, path, source_prev[path])
+            else:
+                _del_path(raw, path)
+
+    merged_for_validate = tokens_module.merge(tokens_module.default_tokens(), raw)
+    tokens_module.validate(merged_for_validate)
+
+    old_asset_map: dict[str, str] = {}
+    for kind in PRECEDENCE:
+        if kind in old_layers:
+            old_asset_map.update(old_layers[kind]["asset_keys"])
+    new_asset_map: dict[str, str] = {}
+    for kind in PRECEDENCE:
+        if kind in new_recs:
+            new_asset_map.update(new_recs[kind]["asset_keys"])
+    for slot, old_val in old_asset_map.items():
+        if slot not in new_asset_map and proj_assets.get(slot) == old_val:
+            source_asset_prev: dict[str, Any] = {}
+            for kind in PRECEDENCE:
+                layer = old_layers.get(kind)
+                if layer and slot in layer["asset_keys"]:
+                    source_asset_prev = layer["asset_previous"]
+            if slot in source_asset_prev:
+                proj_assets[slot] = source_asset_prev[slot]
+            else:
+                proj_assets.pop(slot, None)
+    proj_assets.update(new_asset_map)
+
+    # -- Phase 2: commit files and records ------------------------------------
+    project.theme.mkdir(parents=True, exist_ok=True)
+    skeleton_copied: list[str] = []
+    for kind in PRECEDENCE:
+        if kind not in roots:
+            continue
+        root = roots[kind]
+        manifest = manifests[kind]
         target_css = project.theme / LAYER_CSS[kind]
+        css = root / LAYER_CSS[kind]
         if css.is_file():
             shutil.copy2(css, target_css)
         else:
-            target_css.write_text(EMPTY_LAYER, encoding="utf-8")
-        installed.append(project.rel(target_css))
+            target_css.write_text(EMPTY_LAYER, encoding="utf-8", newline="\n")
         if kind == "layout":
             (project.theme / "layout").mkdir(parents=True, exist_ok=True)
             for role in SHELL_ROLES:
                 shell = root / "roster" / f"{role}.html"
                 if shell.is_file():
                     shutil.copy2(shell, project.theme / "layout" / f"{role}.html")
-                    installed.append(project.rel(project.theme / "layout" / f"{role}.html"))
         if kind == "brand":
             assets = manifest.get("assets") or {}
             if assets:
                 (project.assets / "brand").mkdir(parents=True, exist_ok=True)
             for name, relative in assets.items():
-                source = root / relative
                 target = project.assets / "brand" / Path(relative).name
-                shutil.copy2(source, target)
-                installed.append(project.rel(target))
-                project.data.setdefault("assets", {})[name] = project.rel(target)
+                shutil.copy2(root / relative, target)
         if kind == "deck" and with_skeleton:
-            skeleton = root / "skeleton"
-            if skeleton.is_dir():
-                for path in sorted(skeleton.iterdir()):
-                    if not path.is_file() or path.suffix.lower() not in (".md", ".html"):
-                        continue
-                    target = project.content / path.name
-                    if target.exists():
-                        warnings.append(f"skeleton/{path.name} skipped: content/{path.name} already exists")
-                        continue
-                    shutil.copy2(path, target)
-                    installed.append(project.rel(target))
+            project.content.mkdir(parents=True, exist_ok=True)
+            for path in skeleton_sources:
+                target = project.content / path.name
+                if target.exists() or target.is_symlink():
+                    fail("skeleton_conflict",
+                         f"Skeleton target '{project.rel(target)}' appeared while applying.",
+                         hint="Re-run apply once the conflicting content file is moved away.")
+                shutil.copy2(path, target)
+                skeleton_copied.append(project.rel(target))
+            new_recs[kind]["skeleton_files"] = list(skeleton_copied)
+        new_recs[kind]["installed"] = _planned_installed(project, kind, root, new_recs[kind]["asset_keys"])
 
-        applied["layers"][kind] = {
-            "root": posix(root), "id": manifest["id"], "name": manifest["name"],
-            "version": str(manifest.get("version", "1.0.0")),
-            "tokens": changed, "installed": installed,
-            "applied": datetime.now().astimezone().isoformat(timespec="seconds"),
-        }
-        project.data.setdefault("templates", {})[kind] = {
-            "root": posix(root), "id": manifest["id"], "name": manifest["name"],
-            "version": str(manifest.get("version", "1.0.0")),
-        }
-        receipts.append({"kind": kind, "id": manifest["id"], "name": manifest["name"],
-                         "token_paths": len(changed), "installed": installed})
+    new_installed = {rel for k in new_recs for rel in new_recs[k]["installed"]}
+    old_managed: set[str] = set()
+    for k in old_layers:
+        old_managed.update(old_layers[k]["installed"])
+        old_managed.update(old_layers[k]["asset_keys"].values())
+    kept_asset_refs = set(proj_assets.values())
+    for rel in sorted(old_managed - new_installed):
+        target = _managed_delete_target(project, rel)
+        if target is None:
+            continue
+        rel_norm = rel.replace("\\", "/")
+        if rel_norm in kept_asset_refs:
+            continue
+        try:
+            if target.is_file():
+                target.unlink()
+        except OSError as exc:
+            fail("template_io_error", f"Could not remove stale managed file '{rel_norm}': {exc}",
+                 hint="Close programs locking the file and re-run apply.")
 
     tokens_module.save(project.theme, raw)
-    project.data.setdefault("page", {})["format"] = raw.get("page", {}).get("format", project.page_format)
-    (project.theme / APPLIED_FILE).write_text(
-        json.dumps(applied, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    project.data.setdefault("page", {})["format"] = merged_for_validate["page"]["format"]
+    if proj_assets or "assets" in project.data:
+        project.data["assets"] = proj_assets
+    templates_meta = project.data.setdefault("templates", {})
+    if isinstance(templates_meta, dict):
+        for kind in KINDS:
+            if kind in new_recs:
+                rec = new_recs[kind]
+                templates_meta[kind] = {"root": rec["root"], "id": rec["id"], "name": rec["name"],
+                                        "version": rec["version"]}
+            else:
+                templates_meta[kind] = None
+
+    ordered_layers = {k: new_recs[k] for k in PRECEDENCE if k in new_recs}
+    applied_out = {"schema": "pdf-master-applied/1", "layers": ordered_layers}
+    applied_path = project.theme / APPLIED_FILE
+    tmp_applied = project.theme / f".{APPLIED_FILE}.tmp"
+    tmp_applied.write_text(json.dumps(applied_out, ensure_ascii=False, indent=2) + "\n",
+                           encoding="utf-8", newline="\n")
+    tmp_applied.replace(applied_path)
     project.save()
-    return {"ok": True, "project": posix(project.root), "applied": receipts, "warnings": warnings,
-            "theme": project.rel(project.theme / tokens_module.THEME_FILE)}
+
+    receipts = [
+        {"kind": kind, "id": new_recs[kind]["id"], "name": new_recs[kind]["name"],
+         "token_paths": len(new_recs[kind]["values"]), "installed": new_recs[kind]["installed"]}
+        for kind in PRECEDENCE if kind in roots
+    ]
+    return {
+        "ok": True, "project": posix(project.root), "applied": receipts, "warnings": [],
+        "theme": project.rel(project.theme / tokens_module.THEME_FILE),
+        "removed": [k for k in PRECEDENCE if k in remove_set],
+        "active": list(active_kinds),
+    }
 
 
 # -- commands ----------------------------------------------------------------
@@ -432,13 +731,15 @@ def cmd_apply(args: argparse.Namespace) -> int:
         if value:
             resolved_kind, root, _manifest = resolve_root(value, kind)
             roots[resolved_kind] = root
-    if not roots:
-        fail("no_template", "Pass at least one of --style, --layout, --brand or --deck.")
-    receipt = apply_layers(project, roots, args.with_skeleton)
-    project.record(TOOL, sys.argv[1:], {"layers": [r["kind"] + ":" + r["id"] for r in receipt["applied"]]})
+    if not roots and not args.remove:
+        fail("no_template", "Pass at least one of --style, --layout, --brand or --deck, or --remove KIND.")
+    receipt = apply_layers(project, roots, args.with_skeleton, remove=args.remove)
+    project.record(TOOL, sys.argv[1:], {"layers": [r["kind"] + ":" + r["id"] for r in receipt["applied"]],
+                                      "removed": receipt.get("removed", [])})
     emit(receipt, args.json, human="\n".join(
         [f"Applied {r['kind']} '{r['id']}' ({r['token_paths']} token paths, {len(r['installed'])} files)"
          for r in receipt["applied"]]
+        + ([f"Removed layers: {', '.join(receipt['removed'])}"] if receipt.get("removed") else [])
         + [f"warning: {w}" for w in receipt["warnings"]]
         + [f"Theme: {receipt['theme']}"]))
     return 0
@@ -528,6 +829,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--brand")
     p.add_argument("--deck")
     p.add_argument("--with-skeleton", action="store_true", help="Copy a deck's starter sections into content/")
+    p.add_argument("--remove", choices=KINDS, action="append", default=[], metavar="KIND",
+                   help="Remove an active layer kind (style, layout, brand or deck); repeatable")
     p.add_argument("--json", action="store_true")
     p.set_defaults(handler=cmd_apply)
 

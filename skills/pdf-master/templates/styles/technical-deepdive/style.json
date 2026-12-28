@@ -33,7 +33,7 @@
         "weight": 700
       },
       "mono": {
-        "family": "Consolas, \"Courier New\", monospace",
+        "family": "Consolas, \"Courier New\", \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", monospace",
         "size": 8.5
       },
       "scale": {

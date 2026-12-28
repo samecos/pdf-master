@@ -121,6 +121,7 @@ Chromium, installed Chrome, installed Edge, any Chromium in the Playwright cache
 | [`skills/pdf-master/references/`](skills/pdf-master/references/) | Roles, content contract, components, modes, styles, figures |
 | [`skills/pdf-master/scripts/README.md`](skills/pdf-master/scripts/README.md) | Every tool, its flags and receipts |
 | [Visuals and delivery — implementation handoff](docs/visuals-and-delivery.md) | Implemented page design, image selection, manual replacement and export features, with acceptance criteria and a remediation register |
+| [Visuals and delivery — acceptance follow-up](docs/visuals-and-delivery-recheck.md) | ISSUE-10 through ISSUE-21 at `0671e98`, with reproduction steps, suggested fixes and acceptance tests |
 | [`docs/`](docs/) | Positioning, technical design, capability mapping, getting started, FAQ, maintainer rules |
 | [`docs/zh/`](docs/zh/) | 中文同步文档 |
 

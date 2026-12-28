@@ -122,6 +122,7 @@ def open_page(html_path: Path, print_media: bool = False,
         page.evaluate("() => document.fonts.ready.then(() => true)")
         if print_media:
             page.emulate_media(media="print")
+            page.evaluate("() => document.fonts.ready.then(() => true)")
         yield page, spec
 
 

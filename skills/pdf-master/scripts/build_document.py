@@ -32,12 +32,14 @@ def main() -> int:
     args = parser.parse_args()
 
     project = load(args.project)
-    page_map = page_count = None
+    page_map = page_count = blank_before = None
     map_path = project.build / "page_map.json"
     if args.with_page_map and map_path.is_file():
         data = json.loads(map_path.read_text(encoding="utf-8"))
         page_map, page_count = data.get("page_map"), data.get("pages")
-    manifest = builder.build(project, page_map=page_map, page_count=page_count, standalone=args.standalone)
+        blank_before = data.get("blank_before")
+    manifest = builder.build(project, page_map=page_map, page_count=page_count, standalone=args.standalone,
+                             blank_before=blank_before)
     project.record("build_document.py", sys.argv[1:], {"sections": manifest["stats"]["sections"],
                                                       "issues": len(manifest["content_issues"])})
     payload = {

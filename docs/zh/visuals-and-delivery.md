@@ -2,7 +2,7 @@
 
 # PDF Master 实施交接书 · 精美排版、精准配图、人工换图与多版本交付
 
-**实施交接与验收基线。** P0 及 A–D 四个方向已在 `78cce4b` 实现，原始设计基线为 `fd4e01f`。本文现用于记录已实现的行为与验收标准，不再是待开发提案。当前[工具契约](../../skills/pdf-master/scripts/README.md)和[路由规则](../../skills/pdf-master/workflows/routing.md)仍是权威来源。验收发现的回归缺陷及整改状态见[验收缺陷与整改清单](visuals-and-delivery-issues.md)。
+**实施交接与验收基线。** P0 及 A–D 四个方向已在 `78cce4b` 实现，原始设计基线为 `fd4e01f`。本文现用于记录已实现的行为与验收标准，不再是待开发提案。当前[工具契约](../../skills/pdf-master/scripts/README.md)和[路由规则](../../skills/pdf-master/workflows/routing.md)仍是权威来源。ISSUE-10 至 ISSUE-21 见 [`0671e98` 复验清单](visuals-and-delivery-recheck.md)，ISSUE-01 至 ISSUE-09 见[首轮整改记录](visuals-and-delivery-issues.md)。
 
 **用户最终能做什么。** 用户交给智能体一份报告、一组照片和一套品牌规范。智能体完成排版，按正文内容匹配图片，并标出拿不准的选择。用户能单独换掉一张图、锁定它、查看受影响的页面，再选择一种或多种交付版本。可编辑工程和已校验的可搜索 PDF 母版保留在本地。
 

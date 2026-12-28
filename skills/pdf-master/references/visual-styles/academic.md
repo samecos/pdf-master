@@ -3,7 +3,7 @@
 **Workspace:** `templates/styles/academic/` (tokens and `style.css`)
 
 ## Identity
-A sober title-and-paper look: Song-style serif body text justified at 10.5 pt with about 1.5-spaced leading, bold Song-style headings in the same serif family (Times New Roman with SimSun), and Kai-style pull quotes framed by hairlines. The palette is black and grey on white, with a muted blue reserved for links and no decorative accent colour. Chapters open with a centred title over a hairline, tables use the classic three-line form, and figures carry centred captions below the image.
+A sober title-and-paper look: Song-style serif body text justified with open leading, bold sans-serif headings (Segoe UI with static Chinese sans-serif bold faces such as Microsoft YaHei), and Kai-style pull quotes framed by hairlines. The palette is black and grey on white, with a muted blue reserved for links and no decorative accent colour. Chapters open with a centred title over a hairline, tables use the classic three-line form, and figures carry centred captions below the image.
 
 ## Composition rules
 - Leave section numbering to the deck or layout; do not add chapter or heading numbers by hand.

@@ -35,7 +35,8 @@ FIGURE_ACTIONS = ("replace", "candidate", "crop", "lock", "unlock", "undo")
 UPLOAD_NAME_RE = re.compile(r"^upload-[0-9a-f]{16,64}\.(png|jpg|webp)$")
 REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{3,80}$")
 FIGURE_PAYLOAD_KEYS = ("action", "figure_id", "upload", "candidate", "expected_revision", "draft_digest",
-                       "request_id", "fit", "focus", "aspect", "caption", "alt", "attribution", "license")
+                       "request_id", "fit", "focus", "aspect", "caption", "alt", "attribution", "license",
+                       "no_lock", "preview_token")
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 
 
@@ -64,10 +65,40 @@ def _figure_request_present(payload: dict[str, Any]) -> bool:
     return any(key in payload for key in FIGURE_PAYLOAD_KEYS)
 
 
+def _preview_context_mismatches(
+    preview_context: dict[str, Any],
+    *,
+    figure_id: str,
+    action: str,
+    expected_revision: int,
+    draft_digest: str,
+    source: dict[str, Any],
+) -> list[str]:
+    """Return the context fields that do not match a stored preview snapshot."""
+    mismatches: list[str] = []
+    if preview_context.get("figure_id") != figure_id:
+        mismatches.append("figure_id")
+    if preview_context.get("action") != action:
+        mismatches.append("action")
+    context_revision = preview_context.get("expected_revision")
+    if context_revision is not None and context_revision != expected_revision:
+        mismatches.append("expected_revision")
+    context_digest = preview_context.get("draft_digest")
+    if context_digest and context_digest != draft_digest:
+        mismatches.append("draft_digest")
+    expected_params = preview_context.get("parameters")
+    if isinstance(expected_params, dict):
+        actual_params = store.canonical_parameters(action, source)
+        for key in sorted(set(expected_params) | set(actual_params)):
+            if expected_params.get(key) != actual_params.get(key):
+                mismatches.append(f"parameters.{key}")
+    return mismatches
+
+
 def validate_annotation(
     payload: Any, pages: int, sections: list[dict[str, str]],
     figures: list[dict[str, Any]] | None = None, draft_digest: str | None = None,
-    upload_lookup: Any = None,
+    upload_lookup: Any = None, preview_context: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """Validate a ``POST /api/annotations`` body; return ``(fields, error_payload)``.
 
@@ -237,6 +268,39 @@ def validate_annotation(
                                                f"{key} must be a string of at most {MAX_FIGURE_TEXT} characters.",
                                                details={"field": key})
                 extras[key] = value.strip()
+    if "no_lock" in payload:
+        if not isinstance(payload["no_lock"], bool):
+            return None, error_payload("invalid_no_lock", "no_lock must be a boolean.",
+                                       details={"no_lock": payload["no_lock"]})
+        extras["no_lock"] = payload["no_lock"]
+    preview_token = payload.get("preview_token")
+    if preview_token is not None:
+        if not isinstance(preview_token, str) or not preview_token.strip():
+            return None, error_payload("invalid_preview_token", "preview_token must be a non-empty string.")
+        preview_token = preview_token.strip()
+        if preview_context is None:
+            return None, error_payload(
+                "preview_not_found",
+                "Unknown or expired preview_token; run the figure preview again.",
+                hint="Run a fresh preview and record the result without switching targets.",
+            )
+        mismatches = _preview_context_mismatches(
+            preview_context,
+            figure_id=figure_id,
+            action=action,
+            expected_revision=expected_revision,
+            draft_digest=digest,
+            source=payload,
+        )
+        if mismatches:
+            return None, error_payload(
+                "preview_context_mismatch",
+                "Recorded target or parameters do not match the preview identified by preview_token.",
+                hint="Run a fresh preview for the intended figure and record that preview.",
+                details={"mismatches": mismatches, "preview_token": preview_token},
+            )
+        extras["preview_token"] = preview_token
+        extras["preview_context"] = preview_context
     if not note:
         note = f"{action} {figure_id}"[:store.MAX_NOTE]
     fields: dict[str, Any] = {"page": page, "section": clean_section, "kind": kind, "note": note}
@@ -396,6 +460,12 @@ class PreviewHandler(BaseHTTPRequestHandler):
             path = asset_tool.intake_path(self.project, name)
             return path is not None and path.is_file()
 
+        preview_token = payload.get("preview_token") if isinstance(payload, dict) else None
+        preview_context = (
+            self.server.get_preview_context(preview_token.strip())
+            if isinstance(preview_token, str) and preview_token.strip()
+            else None
+        )
         fields, problem = validate_annotation(
             payload,
             len(state_module.page_numbers(self.project)),
@@ -403,6 +473,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
             figures=figures_state,
             draft_digest=state_module.draft_digest(self.project),
             upload_lookup=upload_lookup,
+            preview_context=preview_context,
         )
         if problem is not None:
             self._send_json(400, problem)
@@ -484,6 +555,10 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self._send_error(400, "invalid_upload",
                              "The preview page uses a server-assigned upload id, not file paths.")
             return
+        if "no_lock" in payload and not isinstance(payload["no_lock"], bool):
+            self._send_error(400, "invalid_no_lock", "no_lock must be a boolean.",
+                             details={"no_lock": payload["no_lock"]})
+            return
         figure_id = payload.get("figure_id")
         action = payload.get("action")
         if not isinstance(figure_id, str) or not figure_id.strip():
@@ -493,15 +568,18 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self._send_error(400, "invalid_figure_action",
                              "action must be one of: " + ", ".join(FIGURE_ACTIONS) + ".")
             return
+        action_norm = action.strip().lower()
+        no_lock_value = payload.get("no_lock", False)
         options = {key: payload.get(key) for key in
                    ("upload", "candidate", "fit", "focus", "aspect", "caption", "alt",
                     "attribution", "license")}
-        options["no_lock"] = bool(payload.get("no_lock", False))
+        options["no_lock"] = no_lock_value
         verify = payload.get("verify", True)
+        draft_digest = state_module.draft_digest(self.project)
         asset_tool = _asset_tool()
         try:
             receipt = asset_tool.preview_action(
-                self.project, figure_id.strip(), action.strip().lower(), options,
+                self.project, figure_id.strip(), action_norm, options,
                 verify_copy=bool(verify), include_image_bytes=True,
             )
         except PdfmError as exc:
@@ -515,6 +593,17 @@ class PreviewHandler(BaseHTTPRequestHandler):
             receipt["image_url"] = f"/api/figures/preview/{token}.png"
         else:
             receipt["image_url"] = None
+        preview_token = f"pv-{secrets.token_hex(12)}"
+        context = {
+            "preview_token": preview_token,
+            "figure_id": figure_id.strip(),
+            "action": action_norm,
+            "expected_revision": int(receipt.get("revision_before") or 0),
+            "draft_digest": draft_digest,
+            "parameters": store.canonical_parameters(action_norm, options),
+        }
+        self.server.store_preview_context(preview_token, context)
+        receipt["preview_token"] = preview_token
         self._send_json(200, receipt)
 
     def _shutdown(self) -> None:
@@ -548,6 +637,7 @@ class PreviewHTTPServer(ThreadingHTTPServer):
         self.token = token or secrets.token_hex(16)
         self.upload_token = upload_token or secrets.token_hex(16)
         self.previews: dict[str, bytes] = {}
+        self.preview_contexts: dict[str, dict[str, Any]] = {}
         self._previews_lock = threading.Lock()
         super().__init__(("127.0.0.1", int(port)), PreviewHandler)
 
@@ -558,6 +648,20 @@ class PreviewHTTPServer(ThreadingHTTPServer):
             while len(self.previews) > 16:
                 oldest = next(iter(self.previews))
                 self.previews.pop(oldest, None)
+
+    def store_preview_context(self, token: str, context: dict[str, Any]) -> None:
+        """Keep a bounded map of preview tokens to immutable preview contexts."""
+        with self._previews_lock:
+            self.preview_contexts[token] = dict(context)
+            while len(self.preview_contexts) > 64:
+                oldest = next(iter(self.preview_contexts))
+                self.preview_contexts.pop(oldest, None)
+
+    def get_preview_context(self, token: str) -> dict[str, Any] | None:
+        """Return the stored context for ``token`` without removing it."""
+        with self._previews_lock:
+            context = self.preview_contexts.get(token)
+            return dict(context) if isinstance(context, dict) else None
 
     def server_bind(self) -> None:
         # Skip HTTPServer's socket.getfqdn() lookup: this server is IP-literal only.

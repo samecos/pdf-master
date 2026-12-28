@@ -224,7 +224,7 @@ class SourceToMdTests(unittest.TestCase):
         self.assertNotIn(NL + "# not a heading", text)
         self.assertIn("1. first numbered item", text)
         self.assertIn(BS + FENCE + "code fence attempt", text)
-        self.assertIn("![image 1 (page 1)](report_files/image_1.png)", text)
+        self.assertIn("![first bullet item](report_files/image_1.png)", text)
         self.assertIn("| Name | Score | Note |", text)
         self.assertIn("| --- | --- | --- |", text)
         self.assertIn("| Alice | 90 | a" + BS + "|b |", text)
@@ -234,7 +234,7 @@ class SourceToMdTests(unittest.TestCase):
         # Reading order on page 1.
         markers = [
             "# Big Title", "Body paragraph text", BS + "# not a heading", "- first bullet item",
-            "![image 1 (page 1)]", "| Name | Score | Note |", "1. first numbered item", "code fence attempt",
+            "![first bullet item]", "| Name | Score | Note |", "1. first numbered item", "code fence attempt",
             "<!-- page 2 -->", "## Second Section",
         ]
         positions = [text.index(marker) for marker in markers]
@@ -286,7 +286,7 @@ class SourceToMdTests(unittest.TestCase):
         self.assertEqual(len(asset["bbox"]), 4)
         # Extracted assets remain documented in markdown exactly as before.
         text = (out_dir / "captioned.md").read_text(encoding="utf-8")
-        self.assertIn("![image 1 (page 1)](captioned_files/image_1.png)", text)
+        self.assertIn("![Figure 1: Camera board layout](captioned_files/image_1.png)", text)
 
     def test_pdf_rerun_is_idempotent(self):
         out_dir = self.out_dir("pdf_rerun")

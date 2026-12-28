@@ -166,25 +166,126 @@ def _evidence_text(candidate: dict[str, Any]) -> str:
     return norm(" | ".join(sorted(_evidence_set(candidate))))
 
 
+def _normalize_model(value: Any) -> str:
+    """Normalize a model identifier without collapsing or dropping digits."""
+    return re.sub(r"[\s_\-]+", "", norm(value))
+
+
+def _models_equal(left: Any, right: Any) -> bool:
+    a = _normalize_model(left)
+    b = _normalize_model(right)
+    return bool(a) and bool(b) and a == b
+
+
+_NUMBER_WORDS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
+    "eighteen": 18, "nineteen": 19, "twenty": 20,
+}
+_CN_NUMBER_WORDS = {
+    "零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,
+    "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
+}
+_WORD_ALT = "|".join(sorted(_NUMBER_WORDS, key=len, reverse=True))
+
+
+_EN_PORT_LABEL = r"\bports?(?:(?:[_\s-]?(?:count|number))\s*[:=：]?|\s*[:=：])\s*(\d+)"
+_CN_PORT_LABEL = r"(?:端口|网口)(?:(?:数量|数)\s*[:=：]?|\s*[:=：])\s*(\d+)"
+_EN_COUNT_PREFIX = r"(\d+)\s*[-\s]?(?:network\s+|ethernet\s+)?ports?\b"
+_CN_COUNT_PREFIX = r"(\d+)\s*(?:个\s*)?(?:(?:网络|以太网)\s*)?(?:端口|网口)"
+_EN_WORD_PREFIX = rf"({_WORD_ALT})[-\s]+(?:network\s+|ethernet\s+)?ports?\b"
+_CN_WORD_PREFIX = r"([零一二两三四五六七八九十])\s*(?:个\s*)?(?:(?:网络|以太网)\s*)?(?:端口|网口)"
+
+
+def _parse_port_count_requirement(text: Any) -> int | None:
+    """Parse a required port count such as 'ports:2', '2 ports' or '2 个端口'."""
+    low = norm(text)
+    if not low:
+        return None
+    for pattern in (_EN_PORT_LABEL, _CN_PORT_LABEL):
+        match = re.fullmatch(pattern + r"\s*(?:个)?", low)
+        if match:
+            return int(match.group(1))
+    for pattern in (_EN_COUNT_PREFIX, _CN_COUNT_PREFIX):
+        match = re.match(r"^" + pattern, low)
+        if match:
+            return int(match.group(1))
+    match = re.match(r"^" + _EN_WORD_PREFIX, low)
+    if match:
+        return _NUMBER_WORDS[match.group(1)]
+    match = re.match(r"^" + _CN_WORD_PREFIX, low)
+    if match:
+        return _CN_NUMBER_WORDS[match.group(1)]
+    return None
+
+
+def _port_counts_in_text(value: Any) -> set[int]:
+    """Extract explicit port counts from a text fragment, comparing by numeric value."""
+    text = norm(value)
+    if not text:
+        return set()
+    counts: set[int] = set()
+    for pattern in (_EN_PORT_LABEL, _CN_PORT_LABEL, _EN_COUNT_PREFIX, _CN_COUNT_PREFIX):
+        counts.update(int(m.group(1)) for m in re.finditer(pattern, text))
+    for match in re.finditer(r"\b" + _EN_WORD_PREFIX, text):
+        counts.add(_NUMBER_WORDS[match.group(1)])
+    for match in re.finditer(_CN_WORD_PREFIX, text):
+        counts.add(_CN_NUMBER_WORDS[match.group(1)])
+    return counts
+
+
+def _declared_port_counts(candidate: dict[str, Any]) -> set[int]:
+    """Return explicit numeric port counts declared by metadata and evidence items."""
+    counts: set[int] = set()
+    for key in ("ports", "port_count", "num_ports"):
+        value = candidate.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            counts.add(value)
+        elif isinstance(value, str) and value.strip().isdigit():
+            counts.add(int(value.strip()))
+    for key in ("evidence", "details", "tags"):
+        for item in candidate.get(key) or []:
+            counts.update(_port_counts_in_text(item))
+    return counts
+
+
 def requirement_matched(requirement: str, candidate: dict[str, Any]) -> bool:
     req = norm(requirement)
     if not req:
         return True
     evidence = _evidence_set(candidate)
-    text = _evidence_text(candidate)
-    if req in evidence or req in text:
-        return True
     if req.startswith("step:"):
         step = req.split(":", 1)[1].strip()
         steps = {norm(item) for item in candidate.get("steps") or []}
         return step in steps or f"step:{step}" in evidence
     if req.startswith("model:"):
         expected = req.split(":", 1)[1].strip()
-        actual = norm(candidate.get("model") or candidate.get("subject") or "")
-        return bool(actual) and (expected in actual or actual in expected)
+        actual = candidate.get("model") or ""
+        if actual:
+            return _models_equal(expected, actual)
+        if candidate.get("subject") and _models_equal(expected, candidate["subject"]):
+            return True
+        for item in candidate.get("evidence") or []:
+            low = norm(item)
+            if low.startswith("model:") and _models_equal(low.split(":", 1)[1], expected):
+                return True
+        return False
     if req.startswith("view:"):
         expected = req.split(":", 1)[1].strip()
-        return norm(candidate.get("view") or "") == expected
+        cand_view = norm(candidate.get("view") or "")
+        if cand_view:
+            return cand_view == expected
+        return f"view:{expected}" in evidence
+    if req.startswith("version:"):
+        expected = req.split(":", 1)[1].strip()
+        actual = norm(candidate.get("version") or "")
+        return actual == expected if actual else f"version:{expected}" in evidence
+    port_count = _parse_port_count_requirement(req)
+    if port_count is not None:
+        return port_count in _declared_port_counts(candidate)
+    if req in evidence or req in _evidence_text(candidate):
+        return True
     if req in ("identity", "subject"):
         return bool(candidate.get("model") or candidate.get("subject"))
     if req in ("viewpoint", "view"):
@@ -222,17 +323,67 @@ def _is_vector(candidate: dict[str, Any]) -> bool:
     return path.endswith(".svg")
 
 
+def _required_model(plan: dict[str, Any]) -> str | None:
+    for requirement in plan.get("required_details") or []:
+        low = norm(requirement)
+        if low.startswith("model:"):
+            value = low.split(":", 1)[1].strip()
+            if value:
+                return value
+    subject = norm(plan.get("subject") or "")
+    return subject or None
+
+
+def _required_view(plan: dict[str, Any]) -> str | None:
+    for requirement in plan.get("required_details") or []:
+        low = norm(requirement)
+        if low.startswith("view:"):
+            value = low.split(":", 1)[1].strip()
+            if value:
+                return value
+    view = norm(plan.get("view") or "")
+    return view or None
+
+
+def _required_port_count(plan: dict[str, Any]) -> int | None:
+    for requirement in plan.get("required_details") or []:
+        count = _parse_port_count_requirement(requirement)
+        if count is not None:
+            return count
+    return None
+
+
+def _excluded_values(plan: dict[str, Any], field: str) -> list[str]:
+    prefix = f"{field}:"
+    values: list[str] = []
+    for exclusion in plan.get("exclusions") or []:
+        low = norm(exclusion)
+        if low.startswith(prefix):
+            value = low.split(":", 1)[1].strip()
+            if value:
+                values.append(value)
+    return values
+
+
 def _contradiction(candidate: dict[str, Any], plan: dict[str, Any]) -> tuple[str, str] | None:
     subject = norm(plan.get("subject") or "")
-    view = norm(plan.get("view") or "")
-    cand_subject = norm(candidate.get("subject") or candidate.get("model") or "")
+    view = _required_view(plan) or ""
+    cand_subject = norm(candidate.get("subject") or "")
     cand_model = norm(candidate.get("model") or "")
     cand_view = norm(candidate.get("view") or "")
-    if subject and (cand_subject or cand_model):
-        actual = cand_subject or cand_model
-        if subject not in actual and actual not in subject:
+    declared_models: set[str] = set()
+    for item in (list(candidate.get("evidence") or []) + list(candidate.get("details") or [])
+                 + list(candidate.get("tags") or [])):
+        declared_models.update(_declared_model_values(item))
+    if subject:
+        actual = cand_model or cand_subject
+        if actual and not _models_equal(subject, actual):
             return ("subject_contradiction",
-                    f"Candidate shows '{actual or cand_model}' but the brief requires '{subject}'.")
+                    f"Candidate shows '{actual}' but the brief requires '{subject}'.")
+        for declared in declared_models:
+            if not _models_equal(declared, subject):
+                return ("subject_contradiction",
+                        f"Candidate evidence declares model '{declared}' but the brief requires '{subject}'.")
     if view and cand_view and cand_view != view:
         return ("wrong_view", f"Candidate shows the '{cand_view}' view but the brief requires '{view}'.")
     for requirement in plan.get("required_details") or []:
@@ -240,9 +391,13 @@ def _contradiction(candidate: dict[str, Any], plan: dict[str, Any]) -> tuple[str
         if low.startswith("model:"):
             expected = low.split(":", 1)[1].strip()
             actual = cand_model or cand_subject
-            if actual and expected not in actual and actual not in expected:
+            if actual and not _models_equal(actual, expected):
                 return ("subject_contradiction",
                         f"Candidate shows model '{actual}' but the brief requires '{expected}'.")
+            for declared in declared_models:
+                if not _models_equal(declared, expected):
+                    return ("subject_contradiction",
+                            f"Candidate evidence declares model '{declared}' but the brief requires '{expected}'.")
         if low.startswith("view:"):
             expected = low.split(":", 1)[1].strip()
             if cand_view and cand_view != expected:
@@ -254,7 +409,19 @@ def _contradiction(candidate: dict[str, Any], plan: dict[str, Any]) -> tuple[str
             if actual and actual != expected:
                 return ("wrong_version",
                         f"Candidate has version '{actual}' but the brief requires '{expected}'.")
-    text = _candidate_text(candidate)
+        port_count = _parse_port_count_requirement(low)
+        if port_count is not None:
+            field_counts = {candidate.get(key) for key in ("ports", "port_count", "num_ports")
+                            if isinstance(candidate.get(key), int) and not isinstance(candidate.get(key), bool)}
+            if field_counts and any(c != port_count for c in field_counts):
+                shown = ", ".join(str(item) for item in sorted(field_counts))
+                return ("port_count_contradiction",
+                        f"Candidate metadata declares {shown} port(s) but the brief requires {port_count}.")
+            declared_counts = _declared_port_counts(candidate)
+            if declared_counts and any(c != port_count for c in declared_counts):
+                shown = ", ".join(str(item) for item in sorted(declared_counts))
+                return ("port_count_contradiction",
+                        f"Candidate declares port count {shown} but the brief requires {port_count}.")
     for exclusion in plan.get("exclusions") or []:
         token = norm(exclusion)
         if not token:
@@ -266,7 +433,10 @@ def _contradiction(candidate: dict[str, Any], plan: dict[str, Any]) -> tuple[str
             actual = ""
             if field in ("model", "version", "view", "kind", "subject", "status"):
                 actual = norm(candidate.get(field) or (candidate.get("model") if field == "model" else ""))
-            if actual and (actual == value or value in actual):
+            if actual and (actual == value or (_models_equal(actual, value) if field in ("model", "subject") else False)):
+                return ("excluded_contradiction",
+                        f"Candidate matches excluded '{exclusion}'.")
+            if field == "model" and any(_models_equal(declared, value) for declared in declared_models):
                 return ("excluded_contradiction",
                         f"Candidate matches excluded '{exclusion}'.")
             if field in ("tag", "evidence", "detail"):
@@ -274,7 +444,7 @@ def _contradiction(candidate: dict[str, Any], plan: dict[str, Any]) -> tuple[str
                 if any(value in item or item in value for item in merged if item):
                     return ("excluded_contradiction",
                             f"Candidate matches excluded '{exclusion}'.")
-        elif token in text:
+        elif token in _candidate_text(candidate):
             return ("excluded_contradiction", f"Candidate matches excluded '{exclusion}'.")
     for conflict in candidate.get("conflicts") or []:
         token = norm(conflict)
@@ -375,9 +545,9 @@ def score_candidate(candidate: dict[str, Any], plan: dict[str, Any],
                     policy: dict[str, Any]) -> dict[str, Any]:
     """Return the four ranking components and a readable reason."""
     plan_subject = norm(plan.get("subject") or "")
-    cand_identity = norm(candidate.get("subject") or candidate.get("model") or "")
+    cand_identity = norm(candidate.get("model") or candidate.get("subject") or "")
     if plan_subject:
-        identity = 1.0 if cand_identity and (plan_subject in cand_identity or cand_identity in plan_subject) else 0.0
+        identity = 1.0 if cand_identity and _models_equal(plan_subject, cand_identity) else 0.0
     else:
         identity = 0.5
     required = plan.get("required_details") or []
@@ -496,6 +666,60 @@ def _dedupe_key(candidate: dict[str, Any]) -> set[tuple[str, str]]:
 
 # -- vision request/response contract ------------------------------------------
 
+def _effective_crop_fit_focus(plan: dict[str, Any]) -> tuple[str, list[Any]]:
+    """Resolve the effective fit and focus written to proposed_binding."""
+    crop = plan.get("crop") if isinstance(plan.get("crop"), dict) else {}
+    default_fit = "cover" if plan.get("intent") == "concept" else "contain"
+    fit = str(crop.get("fit") or plan.get("fit") or default_fit)
+    focus_value = crop.get("focus") if isinstance(crop.get("focus"), list) else plan.get("focus")
+    focus = list(focus_value) if isinstance(focus_value, list) else [0.5, 0.5]
+    return fit, focus
+
+
+def _canonical_crop(plan: dict[str, Any]) -> dict[str, Any]:
+    fit, focus = _effective_crop_fit_focus(plan)
+    crop = plan.get("crop")
+    clean: dict[str, Any] = {}
+    if isinstance(crop, dict):
+        clean = {str(key): crop[key] for key in sorted(crop) if crop[key] is not None}
+    elif plan.get("aspect") is not None:
+        clean["aspect"] = plan["aspect"]
+    clean["fit"] = fit
+    clean["focus"] = [float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
+                      for v in focus]
+    return clean
+
+
+def review_context(plan: dict[str, Any], candidate: dict[str, Any],
+                   figure_id: str | None = None) -> dict[str, Any]:
+    """Return the canonical context a visual review receipt is bound to."""
+    fid = str(figure_id or plan.get("figure_id") or "figure")
+    digest = candidate.get("sha256") or hashlib.sha256(
+        f"{candidate.get('id')}:{candidate.get('path') or candidate.get('_file') or ''}".encode("utf-8")
+    ).hexdigest()
+    return {
+        "figure_id": fid,
+        "image_sha256": str(digest),
+        "claim": norm(plan.get("claim") or plan.get("assertion") or plan.get("purpose") or plan.get("question") or ""),
+        "purpose": norm(plan.get("purpose") or ""),
+        "question": norm(plan.get("question") or plan.get("purpose") or ""),
+        "subject": norm(plan.get("subject") or ""),
+        "view": norm(plan.get("view") or ""),
+        "aspect_ratio": plan.get("aspect_ratio"),
+        "required_details": sorted({norm(item) for item in plan.get("required_details") or [] if norm(item)}),
+        "exclusions": sorted({norm(item) for item in plan.get("exclusions") or [] if norm(item)}),
+        "crop": _canonical_crop(plan),
+    }
+
+
+def review_context_digest(plan: dict[str, Any], candidate: dict[str, Any],
+                          figure_id: str | None = None) -> str:
+    """Return the SHA-256 digest of the canonical review context."""
+    canonical = json.dumps(review_context(plan, candidate, figure_id), sort_keys=True,
+                           ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
 def vision_request(plan: dict[str, Any], candidate: dict[str, Any],
                    figure_id: str | None = None) -> dict[str, Any]:
     """Build the crop-inspection request a vision-capable host answers."""
@@ -503,12 +727,10 @@ def vision_request(plan: dict[str, Any], candidate: dict[str, Any],
     digest = candidate.get("sha256") or hashlib.sha256(
         f"{candidate.get('id')}:{candidate.get('path') or candidate.get('_file') or ''}".encode("utf-8")
     ).hexdigest()
-    request_id = f"{fid}:{candidate.get('id')}:{str(digest)[:12]}"
-    crop = plan.get("crop")
-    if isinstance(crop, dict):
-        clean_crop = dict(crop)
-    else:
-        clean_crop = {"fit": "contain", "focus": [0.5, 0.5]}
+    context = review_context(plan, candidate, fid)
+    context_digest = review_context_digest(plan, candidate, fid)
+    request_id = f"{fid}:{candidate.get('id')}:{str(digest)[:12]}:{context_digest[:16]}"
+    clean_crop = _canonical_crop(plan)
     return {
         "request_id": request_id,
         "figure_id": fid,
@@ -528,6 +750,8 @@ def vision_request(plan: dict[str, Any], candidate: dict[str, Any],
             "kind": candidate.get("kind"),
         },
         "crop": clean_crop,
+        "context": context,
+        "context_sha256": context_digest,
         "prompt": ("Inspect the actual cropped image and answer whether it satisfies the purpose, claim, "
                    "required details and exclusions. Reply with verdict 'match', 'mismatch' or 'uncertain', "
                    "and list visible and missing details."),
@@ -548,30 +772,72 @@ def make_vision_response(request: dict[str, Any], verdict: str, *, visible: list
         "visible": list(visible or []),
         "missing": list(missing or []),
         "notes": notes,
+        "context_sha256": request.get("context_sha256"),
     }
     if confidence is not None:
         response["confidence"] = float(confidence)
     return response
 
 
+def _response_context_digest(response: dict[str, Any]) -> str | None:
+    value = response.get("context_sha256") or response.get("context_digest")
+    if isinstance(value, str) and value:
+        return value
+    context = response.get("context")
+    if isinstance(context, dict):
+        nested = context.get("sha256") or context.get("context_sha256")
+        if isinstance(nested, str) and nested:
+            return nested
+    return None
+
+
+def _response_matches_request(response: Any, request: dict[str, Any], *, require_binding: bool) -> bool:
+    """Check that a review receipt belongs to this exact request context, not only a figure id."""
+    if not isinstance(response, dict):
+        return False
+    expected_ctx = request.get("context_sha256")
+    resp_ctx = _response_context_digest(response)
+    if resp_ctx is not None and expected_ctx and resp_ctx != expected_ctx:
+        return False
+    resp_rid = response.get("request_id")
+    if resp_rid is not None and resp_rid != request.get("request_id"):
+        return False
+    if require_binding and expected_ctx and resp_ctx != expected_ctx:
+        # A request_id carrying the context digest also binds the receipt; a figure_id alone never does.
+        if not (resp_rid is not None and resp_rid == request.get("request_id")):
+            return False
+    return True
+
+
 def _lookup_vision(vision: Any, request: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
-    """Return (response, provider_errored)."""
+    """Return (response, provider_errored), ignoring receipts bound to another context."""
     if callable(vision):
         try:
-            return vision(request), False
+            response = vision(request)
         except Exception:  # noqa: BLE001 - a failing host capability must not approve anything
             return None, True
+        if response is None:
+            return None, False
+        if not _response_matches_request(response, request, require_binding=False):
+            return None, False
+        bound = dict(response)
+        bound.setdefault("request_id", request["request_id"])
+        bound.setdefault("context_sha256", request.get("context_sha256"))
+        return bound, False
     if isinstance(vision, dict):
         response = vision.get(request["request_id"])
-        if response is None:
-            candidate = vision.get(request["figure_id"])
-            if isinstance(candidate, dict) and candidate.get("verdict"):
-                response = candidate
-        return response if isinstance(response, dict) else None, False
+        if response is not None:
+            return (response, False) if _response_matches_request(response, request, require_binding=True) else (None, False)
+        candidate = vision.get(request["figure_id"])
+        if isinstance(candidate, dict) and candidate.get("verdict"):
+            if _response_matches_request(candidate, request, require_binding=True):
+                return candidate, False
+        return None, False
     if isinstance(vision, list):
         for item in vision:
             if isinstance(item, dict) and item.get("request_id") == request["request_id"]:
-                return item, False
+                if _response_matches_request(item, request, require_binding=True):
+                    return item, False
         return None, False
     return None, False
 
@@ -581,6 +847,99 @@ def _verdict(response: dict[str, Any] | None) -> str:
         return "uncertain"
     value = norm(response.get("verdict"))
     return value if value in ("match", "mismatch", "uncertain") else "uncertain"
+
+
+_MODEL_DECL_RES = (
+    re.compile(r"(?:\bmodel\s*[:=：]\s*|型号\s*[:：=]\s*)([a-z0-9][a-z0-9_\-]*(?:\.[a-z0-9]+)*)"),
+    re.compile(r"(?:\bmodel|型号)\s*(?:为|是)\s*([a-z0-9][a-z0-9_\-]*(?:\.[a-z0-9]+)*)"),
+    re.compile(r"\bmodel\s+([a-z0-9][a-z0-9_\-]*\d[a-z0-9_\-]*(?:\.[a-z0-9]+)*)\b"),
+)
+_BARE_MODEL_RE = re.compile(r"^[a-z][a-z0-9]*-v\d+[a-z0-9.]*$")
+_MODEL_LABEL_RE = re.compile(r"^(?:model|型号)\s*(?::|：|=|为|是)\s*(.+)$")
+_VIEW_DECL_RES = (
+    re.compile(r"\bview\s*[:=：]\s*([a-z0-9_\-]+)"),
+    re.compile(r"视角\s*[:：=]\s*([a-z0-9\u4e00-\u9fff_\-]+)"),
+    re.compile(r"\b(rear|front|top|side|bottom|back)\s+view\b"),
+)
+
+
+def _declared_model_values(item: Any) -> list[str]:
+    """Extract explicit model identifiers from a label or bare model-like token."""
+    raw = norm(item)
+    if not raw:
+        return []
+    found = [match.group(1) for pattern in _MODEL_DECL_RES for match in pattern.finditer(raw)]
+    label = _MODEL_LABEL_RE.match(raw)
+    if label:
+        value = label.group(1).strip()
+        if re.fullmatch(r"[a-z0-9][a-z0-9_.\-]*", value) and value not in found:
+            found.append(value)
+    if not found and _BARE_MODEL_RE.match(raw):
+        found.append(raw)
+    return found
+
+
+def _vision_contradiction(response: dict[str, Any], plan: dict[str, Any]) -> tuple[str, str] | None:
+    """Return an explicit conflict between vision 'visible' evidence and the brief, if any.
+
+    Only explicit contradictions are flagged: omitting a detail from 'visible' or naming a
+    generic label never counts as a conflict.
+    """
+    expected_model = _required_model(plan)
+    expected_view = _required_view(plan)
+    expected_ports = _required_port_count(plan)
+    excluded_models = _excluded_values(plan, "model")
+    excluded_views = _excluded_values(plan, "view")
+    excluded_ports = [count for count in
+                      (_parse_port_count_requirement(item) for item in plan.get("exclusions") or [])
+                      if count is not None]
+    expected_version = next((norm(item).split(":", 1)[1].strip()
+                             for item in plan.get("required_details") or []
+                             if norm(item).startswith("version:")), None)
+    visible = response.get("visible") if isinstance(response, dict) else None
+    if not isinstance(visible, list):
+        return None
+    for item in visible:
+        raw = norm(item)
+        if not raw:
+            continue
+        found_models = _declared_model_values(raw)
+        for found_model in found_models:
+            if expected_model and not _models_equal(found_model, expected_model):
+                return ("vision_subject_contradiction",
+                        f"Vision reports model '{found_model}' in visible evidence but the brief requires "
+                        f"'{expected_model}'.")
+            if any(_models_equal(found_model, excluded) for excluded in excluded_models):
+                return ("vision_excluded_contradiction",
+                        f"Vision reports excluded model '{found_model}' in visible evidence.")
+        found_views: list[str] = []
+        for pattern in _VIEW_DECL_RES:
+            found_views.extend(m.group(1) for m in pattern.finditer(raw))
+        for found_view in found_views:
+            if expected_view and found_view != expected_view:
+                return ("vision_wrong_view",
+                        f"Vision reports view '{found_view}' in visible evidence but the brief requires "
+                        f"'{expected_view}'.")
+            if found_view in excluded_views:
+                return ("vision_excluded_contradiction",
+                        f"Vision reports excluded view '{found_view}' in visible evidence.")
+        port_counts = _port_counts_in_text(raw)
+        if port_counts:
+            if expected_ports is not None and any(c != expected_ports for c in port_counts):
+                shown = ", ".join(str(count) for count in sorted(port_counts))
+                return ("vision_port_count_contradiction",
+                        f"Vision reports {shown} port(s) in visible evidence but the brief requires "
+                        f"{expected_ports}.")
+            for excluded_port in excluded_ports:
+                if excluded_port in port_counts and (expected_ports is None or expected_ports not in port_counts):
+                    return ("vision_excluded_contradiction",
+                            f"Vision reports excluded port count {excluded_port} in visible evidence.")
+        if expected_version:
+            for match in re.finditer(r"\bversion\s*[:=]\s*([a-z0-9_.\-]+)", raw):
+                if norm(match.group(1)) != expected_version:
+                    return ("vision_version_contradiction",
+                            f"Vision reports version '{match.group(1)}' but the brief requires '{expected_version}'.")
+    return None
 
 
 def _blockers(flags: list[str], plan: dict[str, Any]) -> list[str]:
@@ -763,6 +1122,14 @@ def select_figure(plan: dict[str, Any], candidates: list[dict[str, Any]], *,
             break
         verdict = _verdict(response)
         if verdict == "match":
+            contradiction = _vision_contradiction(response, plan)
+            if contradiction:
+                rejected.append({"id": candidate["id"], "code": contradiction[0], "reason": contradiction[1]})
+                if top_candidate:
+                    vision_info = {"available": True, "status": "mismatch", "request": candidate_request,
+                                   "verdict": "match", "contradiction": contradiction[0],
+                                   "reason": contradiction[1]}
+                continue
             chosen = item
             status = "approved"
             reason = "vision match"
@@ -803,6 +1170,9 @@ def select_figure(plan: dict[str, Any], candidates: list[dict[str, Any]], *,
 def _result(fid: str, status: str, recommended: dict[str, Any] | None, selected: dict[str, Any] | None,
             alternatives: list[dict[str, Any]], rejected: list[dict[str, Any]], vision_info: dict[str, Any],
             fallback: str | None, omission: dict[str, Any] | None, reason: str, *, locked: bool) -> dict[str, Any]:
+    if isinstance(vision_info, dict) and isinstance(vision_info.get("request"), dict):
+        vision_info.setdefault("context_sha256", vision_info["request"].get("context_sha256"))
+        vision_info.setdefault("request_id", vision_info["request"].get("request_id"))
     return {
         "figure_id": fid,
         "status": status,
@@ -1220,6 +1590,7 @@ def _proposed_binding(plan: dict[str, Any], selection: dict[str, Any], figure_id
     originals = [item for item in entry.get("originals", [])] if isinstance(entry.get("originals"), list) else []
     if stored and stored not in originals:
         originals.append(stored)
+    fit, focus = _effective_crop_fit_focus(plan)
     return {
         "id": figure_id,
         "revision": revision,
@@ -1228,8 +1599,8 @@ def _proposed_binding(plan: dict[str, Any], selection: dict[str, Any], figure_id
         "required": bool(plan.get("essential", True)),
         "asset": stored,
         "source": dict(source),
-        "fit": "cover" if plan.get("intent") == "concept" else "contain",
-        "focus": [0.5, 0.5],
+        "fit": fit,
+        "focus": focus,
         "alt": selection.get("alt") or plan.get("purpose") or "",
         "caption": selection.get("caption") or plan.get("claim") or plan.get("purpose") or "",
         "status": "approved",

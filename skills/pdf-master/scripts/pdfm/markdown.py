@@ -164,8 +164,19 @@ def render(
             continue  # inline image inside a text paragraph stays inline
         if len(parent.findall(".//img")) != 1:
             continue
+        from . import vocabulary
+
+        vocab = vocabulary.load_vocabulary()
+        fig_allowed = set(vocab["utility_classes"]) | set(vocab["elements"]["figure"].get("classes") or [])
+        parent_classes = [c for c in dict.fromkeys((parent.get("class") or "").split())
+                          if c in fig_allowed and c != "figure"]
+        figure_classes = ["figure", *parent_classes]
+        if "formula-inline" in (img.get("class") or "").split() and "formula" not in figure_classes:
+            figure_classes.append("formula")
         figure = lxml.html.Element("figure")
-        figure.set("class", "figure")
+        figure.set("class", " ".join(figure_classes))
+        if parent.get("id"):
+            figure.set("id", parent.get("id"))
         figure.set("data-pdfm-gen", "1")
         caption = img.get("title")
         grand = parent.getparent()

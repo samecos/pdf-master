@@ -39,7 +39,7 @@ Report the actual URL from the receipt or `live_preview/lock.json` — never an 
      [--vision-response FILE | --confirm] [--confirm-crop-loss] --json
    ```
 
-   The command validates the staged upload, writes the next binding revision, locks it by default, marks the request applied and rebuilds the whole draft. A replay returns `already_applied`; a changed `expected_revision` or `draft_digest` fails with `figure_request_stale` and must be reviewed again in a fresh preview. Never edit `assets/figures.json` by hand.
+   The command validates the staged upload and the recorded preview context (`no_lock` honoured from the record unless `--no-lock` is passed, locked by default otherwise), writes the next binding revision, marks the request applied and rebuilds the whole draft. A replay returns `already_applied` without bumping the version; a changed `expected_revision` or `draft_digest` fails with `figure_request_stale` and must be reviewed again in a fresh preview. If the receipt reports `status: "rebuild_failed"` (`ok: false`, exit 1), the binding is written but the rebuild failed: follow `recovery` (`undo` or fix the image) and never treat pagination as verified. Never edit `assets/figures.json` by hand.
 4. Re-run `pdf_project.py quick-verify "<project_path>" --json` after ordinary source edits, then `render_pdf.py "<project_path>" --publish-draft --json` when the current report passes. A delivery-plan request instead follows the `--plan --review` confirmation branch in the selected route.
 5. Confirm which annotations and figure requests were applied and which were declined, with the reason and the before/after comparison path.
 

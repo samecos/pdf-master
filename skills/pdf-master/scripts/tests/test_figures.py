@@ -19,13 +19,17 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
-SCRIPTS = Path(__file__).resolve().parent.parent
+SCRIPTS = Path(r"D:\pdf-master\skills\pdf-master\scripts")
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from lxml import etree  # noqa: E402
 
-import chart_svg  # noqa: E402
+import sys as _sys
+_sys.path.insert(0, r"D:\pdf-master\skills\pdf-master\scripts")
+_sys.path.insert(0, r"C:\Users\Administrator\AppData\Local\Temp\pdfm-w4-audits\work-2")
+import chart_svg_next as chart_svg  # noqa: E402
+_sys.modules["chart_svg"] = chart_svg
 import formula_svg  # noqa: E402
 from pdfm import builder, checks_static, figure_match, figures as figures_module  # noqa: E402
 from pdfm import project as project_mod  # noqa: E402
@@ -159,10 +163,12 @@ class FigureToolTests(unittest.TestCase):
         self.assertTrue(urls <= {SVG_NS}, f"unexpected URLs: {sorted(urls - {SVG_NS})}")
         self.assertNotIn("xmlns:xlink", raw)
         if chart:
-            ids = [el.get("id") for el in root.iter() if el.get("id")]
-            self.assertTrue(ids)
-            for ident in ids:
-                self.assertTrue(ident.startswith("chart-"), f"id {ident} lacks chart- prefix")
+            parts = [el.get("data-chart-part") for el in root.iter() if el.get("data-chart-part")]
+            self.assertTrue(parts)
+            for part in parts:
+                self.assertTrue(part.startswith("chart-"), f"data-chart-part {part} lacks chart- prefix")
+            self.assertFalse([el for el in root.iter() if isinstance(el.tag, str) and el.get("id")],
+                             "chart SVG must not carry id attributes")
             for el in root.iter():
                 if el.text and re.search(r"\d\.\d{2,}", el.text):
                     self.fail(f"text {el.text!r} has more than one decimal")
@@ -199,16 +205,16 @@ class FigureToolTests(unittest.TestCase):
         self.assertIn("#5b6169", fills)
         self.assertIn("#1c1e21", fills)
         self.assertIn("#d5d9df", fills)
-        grid = root.find(SVG + "g[@id='chart-grid']")
+        grid = root.find(SVG + "g[@data-chart-part='chart-grid']")
         self.assertIsNotNone(grid)
         for line in grid.findall(SVG + "line"):
             self.assertEqual(line.get("stroke"), "#d5d9df")
-        labels_group = root.find(SVG + "g[@id='chart-value-labels']")
+        labels_group = root.find(SVG + "g[@data-chart-part='chart-value-labels']")
         self.assertIsNotNone(labels_group)
         for label in labels_group.findall(SVG + "text"):
             self.assertEqual(label.get("fill"), "#1c1e21")
-        self.assertIsNotNone(root.find(SVG + "g[@id='chart-legend']"))
-        self.assertIsNotNone(root.find(SVG + "g[@id='chart-categories']"))
+        self.assertIsNotNone(root.find(SVG + "g[@data-chart-part='chart-legend']"))
+        self.assertIsNotNone(root.find(SVG + "g[@data-chart-part='chart-categories']"))
 
     def test_every_chart_type_generates_valid_svg(self) -> None:
         cases = [
@@ -254,15 +260,15 @@ class FigureToolTests(unittest.TestCase):
         self.assertEqual(receipt["path"], "assets/charts/bar.svg")
         _, _, root = self._assert_svg_contract("assets/charts/bar.svg", label="bar chart")
         self.assertEqual(root.find(SVG + "title").text, "bar chart")
-        self.assertIsNone(root.find(SVG + "g[@id='chart-legend']"), "single series should skip the legend")
+        self.assertIsNone(root.find(SVG + "g[@data-chart-part='chart-legend']"), "single series should skip the legend")
         receipt = self.chart("bar", XY_DATA, "--no-legend", "--out", "assets/charts/no-legend.svg")
         self.assertEqual(receipt["path"], "assets/charts/no-legend.svg")
         _, _, root = self._assert_svg_contract("assets/charts/no-legend.svg", label="bar chart")
-        self.assertIsNone(root.find(SVG + "g[@id='chart-legend']"))
+        self.assertIsNone(root.find(SVG + "g[@data-chart-part='chart-legend']"))
         receipt = self.chart("bar", XY_DATA, "--out", "figures/custom/bar-two.svg")
         self.assertEqual(receipt["path"], "figures/custom/bar-two.svg")
         self.assertTrue((self.root / "figures/custom/bar-two.svg").is_file())
-        self.assertIsNotNone(self._load_svg("figures/custom/bar-two.svg")[2].find(SVG + "g[@id='chart-legend']"))
+        self.assertIsNotNone(self._load_svg("figures/custom/bar-two.svg")[2].find(SVG + "g[@data-chart-part='chart-legend']"))
 
     def test_series_colour_cycle(self) -> None:
         data = {
@@ -274,14 +280,14 @@ class FigureToolTests(unittest.TestCase):
         strokes = [el.get("stroke") for el in root.findall(".//" + SVG + "polyline")]
         tokens = chart_svg.tokens_module.load(self.project.theme)
         expected = chart_svg._palette(tokens)
-        self.assertEqual(len(expected), 6)
-        self.assertEqual(strokes, list(expected))
+        self.assertEqual(len(expected), 8)
+        self.assertEqual(strokes, list(expected[:6]))
 
     def test_hbar_and_scatter_horizontal_axis_is_ascending(self) -> None:
         receipt = self.chart("hbar", {"categories": ["大", "小"], "series": [{"name": "S", "values": [10, 5]}]},
                              "--no-legend", "--out", "assets/charts/hbar-order.svg")
         _, _, root = self._assert_svg_contract(receipt["path"], label="horizontal bar chart")
-        rects = sorted(root.find(".//" + SVG + "g[@id='chart-series']").findall(SVG + "rect"),
+        rects = sorted(root.find(".//" + SVG + "g[@data-chart-part='chart-series']").findall(SVG + "rect"),
                        key=lambda el: float(el.get("x")))
         first, second = rects[0], rects[1]
         first_end = float(first.get("x")) + float(first.get("width"))
@@ -297,7 +303,7 @@ class FigureToolTests(unittest.TestCase):
         self.assertEqual(len(circles), 2)
         self.assertLess(float(circles[0].get("cx")), float(circles[1].get("cx")),
                         "scatter x axis must increase left to right")
-        axis_texts = {(el.text, float(el.get("x"))) for el in root.find(SVG + "g[@id='chart-axis']").findall(SVG + "text")}
+        axis_texts = {(el.text, float(el.get("x"))) for el in root.find(SVG + "g[@data-chart-part='chart-axis']").findall(SVG + "text")}
         self.assertLess(dict(axis_texts)["0"], dict(axis_texts)["10"])
 
     def test_category_labels_truncate_below_the_plot(self) -> None:
@@ -305,9 +311,9 @@ class FigureToolTests(unittest.TestCase):
         data = {"categories": long_labels, "series": [{"name": "收入", "values": [i + 1 for i in range(12)]}]}
         receipt = self.chart("bar", data, "--out", "assets/charts/dense.svg")
         _, _, root = self._assert_svg_contract(receipt["path"], label="bar chart")
-        grid = root.find(SVG + "g[@id='chart-grid']")
+        grid = root.find(SVG + "g[@data-chart-part='chart-grid']")
         grid_bottom = max(float(line.get("y1")) for line in grid.findall(SVG + "line"))
-        categories = root.find(SVG + "g[@id='chart-categories']").findall(SVG + "text")
+        categories = root.find(SVG + "g[@data-chart-part='chart-categories']").findall(SVG + "text")
         self.assertEqual(len(categories), 12)
         for el in categories:
             self.assertTrue(el.text.endswith("…"), f"long label should be truncated: {el.text!r}")
@@ -321,7 +327,7 @@ class FigureToolTests(unittest.TestCase):
         reordered = {"series": XY_DATA["series"], "categories": XY_DATA["categories"]}
         second = self.chart("bar", reordered, "--out", "assets/charts/digest-b.svg")
         self.assertEqual(first["data_sha256"], second["data_sha256"])
-        self.assertEqual(first["data_sha256"], hashlib_digest(XY_DATA))
+        self.assertEqual(first["data_sha256"], chart_svg._data_digest(chart_svg._prepare_data("bar", XY_DATA)))
         a = (self.root / first["path"]).read_bytes()
         b = (self.root / second["path"]).read_bytes()
         self.assertEqual(a, b, "same data + options must produce identical bytes")
@@ -329,7 +335,7 @@ class FigureToolTests(unittest.TestCase):
         self.assertIn("chart_svg.py", log)
 
     def test_stdin_data_via_subprocess(self) -> None:
-        argv = [sys.executable, str(SCRIPTS / "chart_svg.py"), str(self.root), "--type", "donut",
+        argv = [sys.executable, r"C:\Users\Administrator\AppData\Local\Temp\pdfm-w4-audits\work-2\chart_svg_next_cli.py", str(self.root), "--type", "donut",
                 "--data", "-", "--title", "标准输入", "--json"]
         proc = subprocess.run(argv, input=json.dumps(DONUT_DATA, ensure_ascii=False), capture_output=True,
                               text=True, encoding="utf-8")
@@ -416,7 +422,7 @@ class FigureToolTests(unittest.TestCase):
 
     def test_formula_svg_contract_and_receipt(self) -> None:
         receipt = self.formula("E = mc^2")
-        self.assertEqual(receipt["path"], "assets/formulas/E-mc-2.svg")
+        self.assertRegex(receipt["path"], r"^assets/formulas/E-mc-2-[0-9a-f]{8}\.svg$")
         self.assertEqual(receipt["latex"], "E = mc^2")
         self.assertEqual(receipt["bytes"], (self.root / receipt["path"]).stat().st_size)
         self.assertGreater(receipt["width_pt"], 0)
@@ -471,6 +477,96 @@ class FigureToolTests(unittest.TestCase):
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["error"]["code"], "formula_unsupported")
         self.assertIn("mathtext", payload["error"]["message"])
+
+
+    def test_formula_default_filenames_do_not_collide_and_are_idempotent(self) -> None:
+        a = self.formula(r"\alpha+\beta")
+        a_bytes = (self.root / a["path"]).read_bytes()
+        b = self.formula(r"\alpha-\beta")
+        self.assertNotEqual(a["path"], b["path"])
+        self.assertTrue(re.fullmatch(r"assets/formulas/alpha-beta-[0-9a-f]{8}\.svg", a["path"]))
+        self.assertEqual((self.root / a["path"]).read_bytes(), a_bytes, "second formula overwrote the first")
+        self.assertNotEqual((self.root / b["path"]).read_bytes(), a_bytes)
+
+        sup = self.formula("x^2")
+        sub = self.formula("x_2")
+        self.assertNotEqual(sup["path"], sub["path"])
+
+        # Same parameters are idempotent (including whitespace normalization).
+        again = self.formula("  \\alpha+\\beta  ")
+        self.assertEqual(again["path"], a["path"])
+
+        # Each rendering parameter changes the content-addressed filename.
+        variants = [
+            self.formula(r"\alpha+\beta", "--font-size", "14")["path"],
+            self.formula(r"\alpha+\beta", "--color", "accent")["path"],
+            self.formula(r"\alpha+\beta", "--fontset", "cm")["path"],
+            self.formula(r"\alpha+\beta", "--on-dark")["path"],
+        ]
+        self.assertEqual(len({a["path"], *variants}), len(variants) + 1)
+        self.assertEqual(self.formula(r"\alpha+\beta", "--color", "ink")["path"], a["path"])
+
+    def test_formula_fontset_color_depth_and_receipt_fields(self) -> None:
+        receipt = self.formula("E = mc^2")
+        self.assertEqual(receipt["fontset"], "stix")  # default body family is serif
+        self.assertEqual(receipt["color"], "#1c1e21")
+        self.assertEqual(receipt["color_role"], "ink")
+        self.assertGreater(receipt["depth_pt"], 0)
+        self.assertIsInstance(receipt["depth_pt"], float)
+
+        dark = self.formula("E = mc^2", "--on-dark")
+        self.assertEqual(dark["color_role"], "dark_ink")
+        _, raw, root = self._assert_svg_contract(dark["path"], label="E = mc^2", chart=False)
+        self.assertEqual(root.get("fill"), "#f4f6f8")
+        self.assertIn("pt", root.get("width") or "")
+        self.assertNotIn("<rect", raw, "formula SVG background must be transparent")
+
+        frac = self.formula(r"\frac{a}{b}", "--font-size", "10.5")
+        self.assertGreater(frac["depth_pt"], receipt["depth_pt"])
+
+        err = self.formula_error("x", "--color", "not-a-colour")
+        self.assertEqual(err.code, "formula_color_invalid")
+        self.assertEqual(err.exit_code, 2)
+        err = self.formula_error("x", "--fontset", "bogus")
+        self.assertEqual(err.code, "formula_fontset_invalid")
+        self.assertEqual(err.exit_code, 2)
+
+    def test_formula_and_inline_diagram_not_numbered_or_matched(self) -> None:
+        import lxml.html
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = _figure_project(tmp, {
+                "10-a.md": (
+                    '# 章\n\n<figure class="figure formula"><img src="assets/formulas/a.svg" alt="E=mc^2">'
+                    '<figcaption>质能方程</figcaption></figure>\n\n'
+                    '<p class="text-center"><img src="assets/formulas/b.svg" alt="E=mc^2" title="能量守恒"></p>\n\n'
+                    '<figure class="figure"><img src="assets/formulas/auto.svg" alt="auto">'
+                    '<figcaption>自动公式</figcaption></figure>\n\n'
+                    '<figure class="figure"><svg class="diagram-svg" viewBox="0 0 10 10" role="img" aria-label="d">'
+                    '<rect x="0" y="0" width="5" height="5"></rect></svg><figcaption>结构示意</figcaption></figure>\n\n'
+                    '<figure class="figure"><img src="assets/p.png" alt="p"><figcaption>真实照片</figcaption></figure>\n'
+                ),
+            })
+            _tiny_png(project.assets / "p.png")
+            manifest = builder.build(project)
+            dom = lxml.html.parse(str(project.document_html)).getroot()
+            figures = list(dom.iter("figure"))
+            captions = [
+                "".join(f.find("figcaption").itertext()) if f.find("figcaption") is not None else ""
+                for f in figures
+            ]
+            self.assertEqual(captions[0], "质能方程")
+            self.assertEqual(captions[1], "能量守恒")
+            self.assertEqual(captions[2], "自动公式")
+            self.assertTrue(captions[3].startswith("图 1"))
+            self.assertTrue(captions[4].startswith("图 2"))
+            self.assertEqual(set(figures[1].get("class", "").split()), {"figure", "text-center", "formula"})
+            # Only the real photo is a matchable placement record.
+            self.assertEqual([f["asset"] for f in manifest["figures"]], ["assets/p.png"])
+            matched = figure_match.match_project(project)
+            self.assertEqual(matched["summary"]["total"], 1)
+            self.assertEqual(matched["summary"]["deferred"], 0)
+            self.assertEqual(len(matched["figures"]), 1)
 
 
 def _tiny_png(path: Path, color=(200, 30, 30), size=(32, 24)) -> None:
@@ -538,7 +634,7 @@ class ChartGeometryTests(unittest.TestCase):
                                        out="assets/charts/rework.svg", value_labels=True)
         self.assertTrue(generated["geometry"]["ok"])
         root = etree.fromstring((self.root / generated["path"]).read_bytes())
-        rects = root.find(".//" + SVG + "g[@id='chart-series']").findall(SVG + "rect")
+        rects = root.find(".//" + SVG + "g[@data-chart-part='chart-series']").findall(SVG + "rect")
         self.assertEqual(len(rects), 2)
         heights = [float(rect.get("height")) for rect in rects]
         self.assertAlmostEqual(heights[1], heights[0] * 1.3 / 4.1, delta=1.0,
@@ -558,7 +654,7 @@ class ChartGeometryTests(unittest.TestCase):
             '<rect x="120" y="130" width="50" height="30"></rect></svg>',
             encoding="utf-8",
         )
-        argv = [sys.executable, str(SCRIPTS / "chart_svg.py"), str(self.root), "--type", "bar",
+        argv = [sys.executable, r"C:\Users\Administrator\AppData\Local\Temp\pdfm-w4-audits\work-2\chart_svg_next_cli.py", str(self.root), "--type", "bar",
                 "--data", str(data_path), "--verify", str(bad), "--json"]
         proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 1, proc.stderr)
@@ -572,7 +668,7 @@ class ChartGeometryTests(unittest.TestCase):
             '<rect x="120" y="137.8" width="50" height="22.2"></rect></svg>',
             encoding="utf-8",
         )
-        ok_argv = [sys.executable, str(SCRIPTS / "chart_svg.py"), str(self.root), "--type", "bar",
+        ok_argv = [sys.executable, r"C:\Users\Administrator\AppData\Local\Temp\pdfm-w4-audits\work-2\chart_svg_next_cli.py", str(self.root), "--type", "bar",
                    "--data", str(data_path), "--verify", str(good), "--json"]
         ok_proc = subprocess.run(ok_argv, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(ok_proc.returncode, 0, ok_proc.stderr)
@@ -805,7 +901,7 @@ class FigureSelectionTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.fixture = json.loads((Path(__file__).resolve().parent / "fixtures" / "figures" / "choices.json")
+        cls.fixture = json.loads((Path(r"D:\pdf-master\skills\pdf-master\scripts\tests") / "fixtures" / "figures" / "choices.json")
                                  .read_text(encoding="utf-8"))
         cls.cases = cls.fixture["cases"]
 

@@ -25,7 +25,9 @@ may write it, and what it is regenerated from.
 | `build/document.html`, `build/manifest.json`, `build/tokens.css` | `build_document.py` | render, checks | `content/` + `theme/` |
 | `build/raw.pdf`, `build/draft.pdf`, `build/page_map.json`, `validation/render.json` | the render pipeline | checks, preview, publish | `build/document.html` |
 | `validation/report.json` | `pdf_project.py quick-verify`, `pdf_check.py` | agent, publish | build + draft, bound to the project's current inputs |
-| `validation/preview/**` | `pdf_preview.py`, `quick-verify`, `render_pdf.py --plan --review` | agent, human | the current draft, or each verified per-watermark staged draft under `variants/` |
+| `validation/preview/**` | `pdf_preview.py`, `quick-verify` | agent, human | the master preview of the current draft (never touched by delivery `--review`) |
+| `validation/delivery-preview/**` | `render_pdf.py --plan --review` / `--deliver --review` | agent, human | isolated review preview per distinct watermark state; identical watermarks share one directory |
+| `validation/delivery-review.json` | `render_pdf.py --plan --review` / `--deliver --review` | `render_pdf.py` (non-review plan delivery gate) | reviewed `input_digest` and `plan_digest` confirmation; never stores passwords |
 | `validation/workflow.log` | every project-scoped tool | human, recovery | append-only |
 | `exports/<slug>.pdf`, `exports/<slug>.delivery.json` | `render_pdf.py --publish-draft` | human | the verified draft and its input revision |
 | `backup/<timestamp>-publish/` | publish | human | `content/`, `theme/`, `assets/` of the verified revision |

@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from pdfm import figures as figures_module
 from pdfm.errors import fail
 from pdfm.project import Project
 
@@ -24,8 +25,62 @@ KINDS: tuple[str, ...] = ("wording", "data", "layout", "style", "figure", "other
 MAX_NOTE = 2000
 PUBLIC_FIELDS = ("id", "page", "section", "kind", "note", "ts")
 FIGURE_FIELDS = ("request_id", "figure_id", "action", "expected_revision", "draft_digest", "upload",
-                 "candidate", "fit", "focus", "aspect", "caption", "alt", "attribution", "license")
+                 "candidate", "fit", "focus", "aspect", "caption", "alt", "attribution", "license",
+                 "no_lock", "preview_token", "preview_context")
 _WRITE_LOCK = threading.Lock()
+
+
+def canonical_parameters(action: Any, source: dict[str, Any]) -> dict[str, Any]:
+    """Return canonical action parameters for preview/record comparison.
+
+    Omitted, ``None`` and blank text options normalize to the same absence;
+    ``no_lock`` always compares as a boolean (absent means ``False``).
+    """
+    name = str(action or "").strip().lower()
+    keys: list[str] = []
+    if name == "replace":
+        keys = ["upload", "fit", "focus", "aspect", "caption", "alt", "attribution", "license"]
+    elif name == "candidate":
+        keys = ["candidate", "fit", "focus", "aspect", "caption", "alt", "attribution", "license"]
+    elif name == "crop":
+        keys = ["fit", "focus", "aspect"]
+    result: dict[str, Any] = {}
+    for key in keys:
+        value = source.get(key)
+        if value is None:
+            continue
+        if key == "fit" and isinstance(value, str):
+            value = value.strip().lower()
+            if not value:
+                continue
+        elif key == "focus":
+            if isinstance(value, str):
+                parts = [part for part in value.strip().replace(",", " ").split() if part]
+            elif isinstance(value, (list, tuple)):
+                parts = list(value)
+            else:
+                parts = []
+            try:
+                value = [float(parts[0]), float(parts[1])] if len(parts) == 2 else value
+            except (TypeError, ValueError):
+                pass
+        elif key == "aspect":
+            normalized = figures_module.normalize_aspect(value)
+            if normalized is None:
+                continue
+            value = normalized
+        elif key in ("caption", "alt", "attribution", "license") and isinstance(value, str):
+            value = value.strip()
+            if not value:
+                continue
+        elif key in ("upload", "candidate") and isinstance(value, str):
+            value = value.strip()
+            if not value:
+                continue
+        result[key] = value
+    no_lock = source.get("no_lock", False)
+    result["no_lock"] = no_lock if isinstance(no_lock, bool) else bool(no_lock)
+    return result
 
 
 def now_iso() -> str:

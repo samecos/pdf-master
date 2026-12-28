@@ -2,7 +2,7 @@
   "schema": "pdf-master-style/1",
   "id": "academic",
   "name": "学术论文",
-  "summary": "中文学术论文版式：宋体正文与约 1.5 倍行距、宋体加粗标题、居中章节题头、楷体引文、三线表与图下小字图注，克制的黑灰配色。适合研究论文、文献综述与技术报告。",
+  "summary": "中文学术论文版式：宋体正文与宽松行距、黑体真粗标题、居中章节题头、楷体引文、三线表与图下小字图注，克制的黑灰配色。适合研究论文、文献综述与技术报告。",
   "version": "1.0.0",
   "tags": [
     "academic",
@@ -29,7 +29,7 @@
         "align": "justify"
       },
       "heading": {
-        "family": "\"Times New Roman\", SimSun, \"STSong\", \"Source Han Serif SC\", \"Noto Serif CJK SC\", \"Songti SC\", serif",
+        "family": "\"Segoe UI\", \"Source Han Sans SC\", \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", \"Hiragino Sans GB\", sans-serif",
         "weight": 700
       },
       "scale": {
@@ -48,7 +48,7 @@
       "ink": "#1b1b1b",
       "ink_muted": "#555555",
       "accent": "#2e2e2e",
-      "accent_2": "#6e2f2a",
+      "accent_2": "#6b6b6b",
       "surface": "#ffffff",
       "surface_alt": "#f4f4f1",
       "rule": "#c9c9c4",

@@ -34,6 +34,8 @@ surface falls back to the canonical channel and does not block the route.
 | Live preview fails to start or is closed | No | Continue; report unavailability | Only if the user requires browser preview | `live-preview` Step 1 |
 | Annotations submitted during generation | No | Defer until the user asks to apply them | User asks | `live-preview` Step 2 |
 | `render_pdf.py --publish-draft` refuses (report missing, failing or stale; `inputs_stale`; `inputs_unverified`) | Yes | Re-run `quick-verify`; publish only a passing, current report whose inputs still match the project | No | Publish |
+| `publish_failed` (`--publish-draft` commit failed, e.g. an open PDF/receipt handle on Windows) | Yes | Previous PDF and receipt were rolled back and this attempt's backup removed; close the program holding the export open and retry `--publish-draft` | Only if the user must close a program they are using | Publish |
+| Figure rebuild fails after binding write (`figure_rebuild_failed`, `status: "rebuild_failed"`) | Yes | Binding was written (`binding_written: true`) but draft verification failed and nothing was published; follow receipt `recovery` — `undo` the figure to revert, or fix image size/crop and rebuild | Only if choosing between undo and fixing the image is the user's call | Figure review / Verify |
 | `quick-verify` fails with `inputs_changed_during_build` | Yes | Nothing was published; re-run `quick-verify` once the project is stable | No | Verify |
 | `--encrypt` or delivery protection without `PDF_MASTER_OWNER_PASSWORD` (and `PDF_MASTER_USER_PASSWORD` for `open-password`) | Yes | None; never ask for a password in chat | Set the variables in the harness environment | Publish / Delivery |
 | Delivery plan draft verification fails (`delivery_verify_failed`, `watermark_font_missing`, `pagemap_unstable`) | Yes | Nothing was published and staging was removed; fix the named cause and rerun the plan | No | Verify, then Delivery |
@@ -41,7 +43,8 @@ surface falls back to the canonical channel and does not block the route.
 | `confidential_delivery_rejected` | Yes | Nothing was written; select only `open-password` PDF outputs or drop `confidential` | Confirm the delivery choice if unclear | Delivery |
 | `derived_output_invalid`, `batch_commit_failed` or `batch_conflict` | Yes | No batch is published; staging and any new batch directory are removed | No | Delivery |
 | Inputs change while a delivery plan runs (`inputs_stale`, `inputs_changed_during_build`, `inputs_unverified`) | Yes | Nothing was published and staging was removed; rerun once the project is stable | No | Verify, then Delivery |
-| Delivery review requested (`--review`, or the user asked to choose or review) | No (not published) | Show filenames, estimated sizes, searchability, password requirement and every per-watermark preview in `previews`; wait for explicit confirmation | Choose or confirm | Delivery |
+| Delivery review requested (`--review`, or the user asked to choose or review) | No (not published) | Show filenames, estimated sizes, searchability, password requirement and every per-watermark preview in `previews` (under `validation/delivery-preview/`); wait for explicit confirmation | Choose or confirm | Delivery |
+| `review_stale` (inputs or normalized plan changed after `--review`) | Yes | Nothing was staged or published; re-run `--review` with the same `--plan` (or `--deliver`), show the fresh previews and obtain confirmation again before non-review delivery | Confirm the new review | Delivery review |
 | Fresh, resumed, compacted or unknown context | Yes until rebuilt | Read `project.json`, `validation/report.json`, then `pdf_project.py next-commands` | No | The reported stage |
 
 ---

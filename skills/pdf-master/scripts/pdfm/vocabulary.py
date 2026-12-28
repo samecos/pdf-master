@@ -10,6 +10,7 @@ the result without reading arbitrary markup.
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from typing import Any, Iterable
 
@@ -20,6 +21,8 @@ from .paths import DATA_DIR
 BUILDER_ATTRS = ("data-pdfm-gen", "data-pdfm-heading", "data-pdfm-section", "data-pdfm-toc", "data-pdfm-probe",
                  "data-pdfm-page", "data-pdfm-figure", "data-pdfm-figure-revision", "data-pdfm-figure-locked",
                  "data-pdfm-figure-fit", "data-pdfm-figure-focus")
+SVG_FORBIDDEN_CHILD_TAGS = frozenset({"script", "style", "foreignobject", "image", "iframe", "set", "animate", "animatetransform", "animatemotion", "mpath", "discard"})
+SVG_CSS_URL_RE = re.compile(r"url\(\s*(['\"]?)([^)'\"]*)\1\s*\)", re.I)
 
 
 @lru_cache(maxsize=1)
@@ -171,16 +174,63 @@ def validate_elements(
                 issues.append(issue("svg_not_accessible",
                                     "Inline <svg> requires role=\"img\" and a non-empty aria-label.", selector,
                                     section=section))
-            for child in element.iter():
-                if not isinstance(child.tag, str) or child is element:
-                    continue
-                if child.tag in ("script", "foreignObject", "image", "iframe"):
-                    issues.append(issue("forbidden_svg_child", f"<{child.tag}> is not allowed inside inline SVG.",
-                                        selector, section=section))
-                if child.get("href") and not str(child.get("href")).startswith("#"):
-                    issues.append(issue("svg_external_reference", "Inline SVG may only reference local '#id' targets.",
-                                        selector, section=section))
+            _validate_svg_descendants(element, selector, section, issues)
     return issues
+
+
+def _validate_svg_descendants(svg_root: lxml.html.HtmlElement, selector: str,
+                              section: str | None, issues: list[dict[str, Any]]) -> None:
+    """Check SVG descendants without applying the HTML tag/attribute whitelist.
+
+    lxml.html lowercases SVG tag and attribute names (foreignObject -> foreignobject,
+    xlink:href stays 'xlink:href'). Presentation attributes such as fill, stroke,
+    font-size and d remain unrestricted; only executable, styling, embedding and
+    external-reference vectors are rejected.
+    """
+    for child in svg_root.iter():
+        if not isinstance(child.tag, str) or child is svg_root:
+            continue
+        child_tag = child.tag.rsplit("}", 1)[-1].lower()
+        if child_tag in SVG_FORBIDDEN_CHILD_TAGS:
+            issues.append(issue("forbidden_svg_child", f"<{child_tag}> is not allowed inside inline SVG.",
+                                selector, hint="Use shapes and <text> only; no script, style, foreignObject, image or iframe.",
+                                section=section))
+            continue
+        for attr, value in child.attrib.items():
+            attr_low = attr.lower()
+            local_attr = attr_low.rsplit("}", 1)[-1]
+            bare_attr = local_attr.rsplit(":", 1)[-1]
+            if attr_low.startswith("on") or bare_attr.startswith("on"):
+                issues.append(issue("event_attribute", f"Event attribute '{attr}' is not allowed on <{child_tag}> inside SVG.",
+                                    selector, section=section))
+                continue
+            if bare_attr == "style":
+                issues.append(issue("inline_style",
+                                    f"Attribute 'style' is not allowed on <{child_tag}> inside SVG; use presentation attributes.",
+                                    selector, hint="Use fill, stroke, stroke-width and other presentation attributes.",
+                                    section=section))
+                continue
+            if bare_attr == "href" or attr_low == "xlink:href":
+                ref = str(value or "").strip()
+                if ref and not ref.startswith("#"):
+                    issues.append(issue("svg_external_reference",
+                                        "Inline SVG may only reference local '#id' targets.",
+                                        selector, section=section))
+                continue
+            if attr_low == "xml:base":
+                issues.append(issue("svg_external_reference",
+                                    "xml:base is not allowed inside inline SVG.",
+                                    selector, section=section))
+                continue
+            text = str(value or "")
+            if "url(" in text.lower():
+                for match in SVG_CSS_URL_RE.finditer(text):
+                    target = match.group(2).strip()
+                    if target and not target.startswith("#"):
+                        issues.append(issue("svg_external_reference",
+                                            "Inline SVG url(...) references must point to local '#id' targets.",
+                                            selector, section=section))
+                        break
 
 
 def validate_html(html: str, section: str | None = None) -> list[dict[str, Any]]:

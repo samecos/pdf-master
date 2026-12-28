@@ -90,9 +90,11 @@ owns their complete flags, receipts and error codes.
   `pdf_project.py match-figures` ranks local candidates offline and preserves human locks.
 - `figure_assets.py` is the only writer of `assets/figures.json`; it compares, replaces,
   crops, locks, unlocks, undoes and applies preview requests by id.
-- `render_pdf.py --plan PLAN.json --review` verifies every watermark variant and returns
-  `previews` without publishing. After confirmation, the same `--plan` call delivers the
-  batch; `--deliver` without a plan selects the Quick default.
+- `render_pdf.py --plan PLAN.json --review` verifies every watermark variant into
+  isolated previews under `validation/delivery-preview/` and records a confirmation
+  bound to the reviewed inputs and plan, publishing nothing. After confirmation, the
+  same `--plan` call delivers the batch (input or plan edits fail `review_stale` until
+  `--review` is rerun); `--deliver` without a plan selects the Quick default.
 - Publication and delivery require a passing report bound to the current inputs. An
   `inputs_stale` or `inputs_unverified` result means rerun `quick-verify`, never publish
   the old draft.

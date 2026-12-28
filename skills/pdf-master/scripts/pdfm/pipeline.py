@@ -227,7 +227,7 @@ def _page_count(pdf_path: Path) -> int:
 
 
 def render_draft(project: Project, watermark: str | None = None) -> dict[str, Any]:
-    """Build, render twice for a stable page map, post-process and save the draft."""
+    """Build, render until the page map and blank insertions stabilize, post-process and save the draft."""
     manifest = builder.build(project, probe=True)
     map_pdf = project.build / "map.pdf"
     browser.render_pdf(project.build / "document.map.html", map_pdf)
@@ -246,21 +246,71 @@ def render_draft(project: Project, watermark: str | None = None) -> dict[str, An
     raw = project.build / "raw.pdf"
     first: dict[str, Any] = {}
     attempts = 1
-    for attempts in range(2, 6):
-        manifest = builder.build(project, page_map=page_map, page_count=pages)
-        first = browser.render_pdf(project.document_html, raw)
-        final_names = pagemap.read_named_destinations(raw)
-        new_pages = _page_count(raw)
-        drifted = {k: v for k, v in final_names.items() if k in page_map and v != page_map[k]}
-        if not drifted and new_pages == pages:
-            break
-        page_map.update({k: v for k, v in final_names.items() if k in page_map})
-        pages = new_pages
+    sections = manifest["sections"]
+    has_odd_break = any(s.get("break") == "odd" for s in sections)
+    blank_pages: list[int] = []
+    base_starts = {s["id"]: int(page_map[s["id"]]) for s in sections if s["id"] in page_map}
+    blanks: list[str] = pagemap.odd_blank_sections(sections, base_starts) if has_odd_break else []
+    if has_odd_break:
+        # Explicit verso pages for break: odd are inserted in HTML so the body,
+        # TOC links, page labels, bookmarks and running chrome share one page order.
+        for attempts in range(2, 6):
+            manifest = builder.build(project, page_map=page_map, page_count=pages,
+                                     probe=True, blank_before=blanks)
+            browser.render_pdf(project.build / "document.map.html", map_pdf)
+            cur_names = pagemap.read_named_destinations(map_pdf)
+            probe_page = cur_names.get("pdfm-probe")
+            cur_starts = {h["id"]: int(cur_names[h["id"]]) for h in headings if h["id"] in cur_names}
+            next_base = pagemap.recover_base_starts(sections, cur_starts, blanks)
+            next_blanks = pagemap.odd_blank_sections(sections, next_base)
+            new_pages = (int(probe_page) - 1) if probe_page else pages
+            drifted = {k: v for k, v in cur_starts.items() if k in page_map and v != page_map[k]}
+            if probe_page and not drifted and new_pages == pages and next_blanks == blanks:
+                manifest = builder.build(project, page_map=page_map, page_count=pages, blank_before=blanks)
+                first = browser.render_pdf(project.document_html, raw)
+                raw_pages = _page_count(raw)
+                raw_names = pagemap.read_named_destinations(raw)
+                raw_drift = {k: v for k, v in raw_names.items() if k in page_map and v != page_map[k]}
+                if raw_pages == pages and not raw_drift:
+                    break
+                page_map.update({k: int(v) for k, v in raw_names.items() if k in page_map})
+                pages = raw_pages
+                continue
+            if probe_page:
+                page_map.update(cur_starts)
+                pages = new_pages
+            blanks = next_blanks
+        else:
+            fail("pagemap_unstable",
+                 "Pagination did not stabilize after inserting break: odd verso pages and filling contents numbers.",
+                 hint="Keep the table of contents one line per entry and avoid content that changes height "
+                      "between passes.")
+        odd_starts = [int(page_map[s["id"]]) for s in sections if s.get("break") == "odd" and s.get("id") in page_map]
+        blank_pages = sorted({int(page_map[sid]) - 1 for sid in blanks if sid in page_map})
+        blank_set = set(blank_pages)
+        if (len(blank_pages) != len(blank_set)
+                or any(p < 1 for p in blank_pages)
+                or any(p % 2 != 1 for p in odd_starts)
+                or any(int(p) in blank_set for p in page_map.values())):
+            fail("pagemap_unstable",
+                 "Inserted break: odd verso pages do not match the converged section start pages.",
+                 hint="Rebuild the draft and inspect build/page_map.json.")
     else:
-        fail("pagemap_unstable",
-             "Pagination did not stabilize after filling table-of-contents page numbers.",
-             hint="Keep the table of contents one line per entry and avoid content that changes height "
-                  "between passes.")
+        for attempts in range(2, 6):
+            manifest = builder.build(project, page_map=page_map, page_count=pages)
+            first = browser.render_pdf(project.document_html, raw)
+            final_names = pagemap.read_named_destinations(raw)
+            new_pages = _page_count(raw)
+            drifted = {k: v for k, v in final_names.items() if k in page_map and v != page_map[k]}
+            if not drifted and new_pages == pages:
+                break
+            page_map.update({k: v for k, v in final_names.items() if k in page_map})
+            pages = new_pages
+        else:
+            fail("pagemap_unstable",
+                 "Pagination did not stabilize after filling table-of-contents page numbers.",
+                 hint="Keep the table of contents one line per entry and avoid content that changes height "
+                      "between passes.")
 
     # Soft cross-check: Chromium's own outline may attribute a heading at the very
     # top of a page to the previous page. The named destinations are authoritative.
@@ -284,18 +334,24 @@ def render_draft(project: Project, watermark: str | None = None) -> dict[str, An
             })
 
     tokens = tokens_module.load(project.theme)
-    sections = manifest["sections"]
-    labels = pagemap.page_labels(sections, tokens, page_map, pages)
+    labels = pagemap.page_labels(sections, tokens, page_map, pages, blank_pages=blank_pages)
     outline = pagemap.outline_entries(manifest["headings"], tokens, page_map)
     ranges = pagemap.section_pages(sections, page_map, pages)
+    oheadings = pagemap.outline_headings(manifest["headings"], tokens, page_map)
+    dest_rows, outline_fallback = postprocess.precise_outline(raw, oheadings, outline, page_map, tokens)
+    running_ranges = pagemap.chrome_ranges(sections, page_map, pages, raw, blank_pages=blank_pages)
+    label_ranges = pagemap.pymupdf_label_ranges(sections, tokens, page_map,
+                                                blank_pages=blank_pages, page_count=pages)
     language = str(manifest["document"].get("language") or "zh-CN")
     receipt = postprocess.finalize(
         raw, project.draft_pdf,
-        outline=outline,
-        label_ranges=pagemap.pymupdf_label_ranges(sections, tokens, page_map),
-        ranges=ranges, tokens=tokens, document=manifest["document"], labels=labels,
+        outline=dest_rows,
+        label_ranges=label_ranges,
+        ranges=ranges, chrome_ranges=running_ranges,
+        tokens=tokens, document=manifest["document"], labels=labels,
         theme_dir=project.theme, language=language, watermark=watermark,
     )
+    receipt["outline_fallback"] = outline_fallback
     figure_geometry: dict[str, Any] | None = None
     if manifest.get("figures"):
         spans = {entry["section"]["id"]: (entry["start"], entry["end"]) for entry in ranges}
@@ -313,6 +369,7 @@ def render_draft(project: Project, watermark: str | None = None) -> dict[str, An
         "page_map": page_map,
         "labels": labels,
         "outline": outline,
+        "blank_pages": blank_pages,
         "advisories": advisories,
         "browser": first.get("browser", ""),
         "postprocess": receipt,
@@ -320,7 +377,9 @@ def render_draft(project: Project, watermark: str | None = None) -> dict[str, An
         "environment": environment(first["browser"]),
     }
     (project.build / "page_map.json").write_text(
-        json.dumps({"page_map": page_map, "pages": pages, "labels": labels}, ensure_ascii=False, indent=2) + "\n",
+        json.dumps({"page_map": page_map, "pages": pages, "labels": labels,
+                    "blank_pages": blank_pages, "blank_before": sorted(blanks)},
+                   ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8")
     project.validation.mkdir(parents=True, exist_ok=True)
     (project.validation / "render.json").write_text(
@@ -402,43 +461,87 @@ def run_checks(project: Project, stages: tuple[str, ...] = ("static", "dom", "pd
 
 def quick_verify(project: Project, with_preview: bool = True, watermark: str | None = None) -> dict[str, Any]:
     """Build, check, render a draft and preview it in one deterministic command."""
-    before = builder.resolve_inputs(project)
-    manifest = builder.build(project)
-    issues = checks_static.run(project, manifest)
+    issues: list[dict[str, Any]] = []
     stage_status: dict[str, Any] = {}
-    errors, warnings = _split(issues)
-    stage_status["static"] = {"errors": len(errors), "warnings": len(warnings)}
-    failed_step: str | None = "static" if errors else None
+    errors: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
+    manifest: dict[str, Any] | None = None
     render: dict[str, Any] | None = None
     preview_receipt: dict[str, Any] | None = None
-
-    if failed_step is None:
-        found = checks_dom.run(project, manifest)
-        issues.extend(found)
+    failed_step: str | None = None
+    current_step = "static"
+    try:
+        before = builder.resolve_inputs(project)
+        manifest = builder.build(project)
+        issues = checks_static.run(project, manifest)
         errors, warnings = _split(issues)
-        stage_status["dom"] = {"errors": len(errors), "warnings": len(warnings)}
-        if errors:
-            failed_step = "dom"
-    if failed_step is None:
-        render = render_draft(project, watermark=watermark)
-        tokens = tokens_module.load(project.theme)
-        found = checks_pdf.run(project.draft_pdf, manifest, render, tokens)
-        issues.extend(found)
-        errors, warnings = _split(issues)
-        stage_status["pdf"] = {"errors": len(errors), "warnings": len(warnings)}
-        if errors:
-            failed_step = "pdf"
-        if with_preview:
-            preview_receipt = preview.build(project, labels=render["labels"])
+        stage_status["static"] = {"errors": len(errors), "warnings": len(warnings)}
+        failed_step = "static" if errors else None
 
-    bound: dict[str, Any] | None = None
-    if failed_step is None and render is not None:
-        after = builder.resolve_inputs(project)
-        revisions = {before["source"], manifest["inputs"]["source"], render["inputs"]["source"], after["source"]}
-        if len(revisions) != 1:
-            fail("inputs_changed_during_build", "Project inputs changed while quick-verify was running.",
-                 hint="Nothing was published. Re-run quick-verify once the project is stable.")
-        bound = bind_inputs(after, render_settings(watermark))
+        if failed_step is None:
+            current_step = "dom"
+            found = checks_dom.run(project, manifest)
+            issues.extend(found)
+            errors, warnings = _split(issues)
+            stage_status["dom"] = {"errors": len(errors), "warnings": len(warnings)}
+            if errors:
+                failed_step = "dom"
+        if failed_step is None:
+            current_step = "pdf"
+            render = render_draft(project, watermark=watermark)
+            tokens = tokens_module.load(project.theme)
+            found = checks_pdf.run(project.draft_pdf, dict(manifest, toc_page_numbers=True), render, tokens)
+            issues.extend(found)
+            errors, warnings = _split(issues)
+            stage_status["pdf"] = {"errors": len(errors), "warnings": len(warnings)}
+            if errors:
+                failed_step = "pdf"
+            if with_preview:
+                preview_receipt = preview.build(project, labels=render["labels"])
+
+        bound: dict[str, Any] | None = None
+        if failed_step is None and render is not None:
+            after = builder.resolve_inputs(project)
+            revisions = {before["source"], manifest["inputs"]["source"], render["inputs"]["source"], after["source"]}
+            if len(revisions) != 1:
+                fail("inputs_changed_during_build", "Project inputs changed while quick-verify was running.",
+                     hint="Nothing was published. Re-run quick-verify once the project is stable.")
+            bound = bind_inputs(after, render_settings(watermark))
+    except Exception as exc:  # noqa: BLE001 - persist a failed report before re-raising unchanged
+        # Check-stage failures return a failed report normally; unexpected or PdfmError
+        # aborts (render, postprocess, preview, changed inputs) must never leave a stale
+        # passed report.json behind, yet callers still see the original exception.
+        exc_issue = {
+            "code": exc.code if isinstance(exc, PdfmError) else "postprocess_exception",
+            "severity": "error",
+            "message": (exc.message if isinstance(exc, PdfmError)
+                        else f"{type(exc).__name__}: {exc}")[:300],
+        }
+        if isinstance(exc, PdfmError) and exc.hint:
+            exc_issue["hint"] = exc.hint
+        report_errors = errors + [exc_issue]
+        failed_report = {
+            "schema": REPORT_SCHEMA,
+            "generated": _now(),
+            "status": "failed",
+            "complete": True,
+            "failed_step": current_step,
+            "inputs": None,
+            "stages": stage_status,
+            "errors": report_errors,
+            "warnings": warnings,
+            "summary": {
+                "errors": len(report_errors),
+                "warnings": len(warnings),
+                "sections": manifest["stats"]["sections"] if manifest else 0,
+                "pages": render["pages"] if render else None,
+            },
+            "pdf": {"path": render["pdf"], "sha256": render["sha256"], "pages": render["pages"]} if render else None,
+            "preview": preview_receipt,
+            "environment": environment(render["browser"] if render else None),
+        }
+        _write_report(project, failed_report)
+        raise
 
     report = {
         "schema": REPORT_SCHEMA,
@@ -503,18 +606,26 @@ def _scrub(text: str, *secrets: str) -> str:
     return text
 
 
-def encrypt_pdf(source: Path, target: Path, *, permissions: list[str], require_user: bool = False) -> None:
+def encrypt_pdf(source: Path, target: Path, *, permissions: list[str], require_user: bool = False,
+                owner_pw: str | None = None, user_pw: str | None = None) -> None:
     """Save an AES-256 encrypted copy of ``source`` at ``target``.
 
-    With ``require_user`` the PDF needs an open password, so both environment
-    passwords are required; without it the file opens without a password and
-    the owner password only protects the permissions (legacy owner-only mode).
+    With ``require_user`` the PDF needs an open password, so both passwords are
+    required; otherwise ``user_pw`` is used as given (empty string for owner-only).
+    Explicit ``owner_pw`` / ``user_pw`` select per-output credentials without
+    mutating ``os.environ``; when omitted, environment passwords are read as before.
     """
     import fitz
 
-    owner, user = encryption_passwords(require_user=require_user)
+    if owner_pw is None or user_pw is None:
+        env_owner, env_user = encryption_passwords(require_user=require_user)
+    else:
+        env_owner, env_user = "", ""
+    owner = owner_pw if owner_pw is not None else env_owner
+    user = user_pw if user_pw is not None else env_user
     flags = permission_flags(permissions)
     try:
+        target.parent.mkdir(parents=True, exist_ok=True)
         with fitz.open(source) as doc:
             doc.save(str(target), garbage=4, deflate=True, encryption=fitz.PDF_ENCRYPT_AES_256,
                      owner_pw=owner, user_pw=user, permissions=flags)
@@ -612,14 +723,75 @@ def publish(project: Project, encryption: dict[str, Any] | None = None) -> dict[
         }
         (staged_export / receipt_path.name).write_text(
             json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        # Commit: the deliverable first (the likeliest failure), then the snapshot, then the receipt.
-        project.exports.mkdir(parents=True, exist_ok=True)
-        os.replace(staged_pdf, target)
-        shutil.move(str(staged_backup), str(backup))
-        os.replace(staged_export / receipt_path.name, receipt_path)
+        _commit_release(
+            backup=backup, staged_backup=staged_backup,
+            staged_pdf=staged_pdf, staged_receipt=staged_export / receipt_path.name,
+            target=target, receipt_path=receipt_path,
+        )
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+        try:
+            staging.parent.rmdir()
+        except OSError:
+            pass
     return receipt
+
+
+def _restore_published_file(saved_copy: Path, target: Path, existed: bool) -> None:
+    """Restore one export file from its pre-transaction copy, or remove a newly added file."""
+    if existed and saved_copy.is_file():
+        try:
+            os.replace(saved_copy, target)
+        except OSError:
+            shutil.copyfile(saved_copy, target)
+    elif not existed and target.exists():
+        target.unlink()
+
+
+def _commit_release(*, backup: Path, staged_backup: Path, staged_pdf: Path,
+                    staged_receipt: Path, target: Path, receipt_path: Path) -> None:
+    """Commit backup snapshot, published PDF and receipt as one recoverable transaction.
+
+    The backup snapshot moves first, then the PDF, with the receipt committed last.
+    Before replacing an existing PDF, a rollback copy is kept outside exports/. Any
+    failure restores the previous PDF, removes only the backup directory added by
+    this attempt, and leaves pre-existing backups and receipts untouched.
+    """
+    rollback_dir = staged_pdf.parent.parent / "rollback"
+    rollback_dir.mkdir(parents=True, exist_ok=True)
+    saved_pdf = rollback_dir / target.name
+    had_pdf = target.exists()
+    if had_pdf:
+        shutil.copyfile(target, saved_pdf)
+
+    project_exports = target.parent
+    project_exports.mkdir(parents=True, exist_ok=True)
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    backup_moved = False
+    try:
+        shutil.move(str(staged_backup), str(backup))
+        backup_moved = True
+        os.replace(staged_pdf, target)
+        os.replace(staged_receipt, receipt_path)
+    except Exception as exc:  # noqa: BLE001 - roll back any partial commit step
+        rollback_errors: list[str] = []
+        try:
+            _restore_published_file(saved_pdf, target, had_pdf)
+        except Exception as restore_exc:  # noqa: BLE001 - report rollback trouble
+            rollback_errors.append(f"restore pdf: {str(restore_exc)[:160]}")
+        if backup_moved and backup.exists():
+            shutil.rmtree(backup, ignore_errors=True)
+            if backup.exists():
+                rollback_errors.append("backup directory could not be removed")
+        if isinstance(exc, PdfmError):
+            raise
+        fail(
+            "publish_failed",
+            "Publication could not be committed; the previous PDF and receipt remain intact.",
+            hint="Close any program holding the export PDF or delivery receipt open and retry --publish-draft.",
+            details={"reason": f"{type(exc).__name__}: {str(exc)[:200]}",
+                     "rolled_back": not rollback_errors, "rollback_errors": rollback_errors},
+        )
 
 
 def exit_code_for(report: dict[str, Any]) -> int:

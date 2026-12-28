@@ -23,9 +23,9 @@ scope`. Statements were measured on the reference environment and are re-checked
 
 | Feature | Label | Notes |
 |---|---|---|
-| Heading hierarchy | Native | One level-1 title per section; `heading_level_skip` warns on a jump |
+| Heading hierarchy | Native | One level-1 title per section; `heading_level_skip` reports a level jump from shell `h1` (or the previous heading) as an error |
 | Title line breaks | Native | Section titles and the cover title balance their lines; a single-character last line is reported as `title_last_line_short` (advisory) |
-| Bookmark outline | Native | Rebuilt from the manifest and page map; equality is checked (`outline_mismatch`) |
+| Bookmark outline | Native | Rebuilt from the manifest and page map with level normalization and exact first-line destinations; equality is checked (`outline_mismatch`) and off-heading targets are flagged (`outline_dest_off_target`, warning) |
 | Table of contents | Native | Generated with leaders, working links and printed page numbers; link targets are checked (`toc_link_mismatch`) |
 | Page labels | Native | Roman, decimal and letter styles via PDF page-label ranges; ASCII prefixes only |
 | Printed page numbers | Native | Drawn from the label regime; `page_label_mismatch` checks them |

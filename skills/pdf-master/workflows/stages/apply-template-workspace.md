@@ -26,12 +26,12 @@ For each candidate root confirm: the kind matches, `ok` is true, and the summary
 ```bash
 python3 "${SKILL_DIR}/scripts/template_tool.py" apply "<project_path>" \
   [--style "<root>"] [--layout "<root>"] [--brand "<root>"] [--deck "<root>"] \
-  [--with-skeleton] [--json]
+  [--with-skeleton] [--remove <style|layout|brand|deck> ...] [--json]
 ```
 
-- At most one root per kind. Precedence is fixed (`style < deck < brand < layout`), independent of flag order.
-- Re-applying a kind replaces that kind's contribution; keys no template touches keep manual edits.
-- `--with-skeleton` copies a deck's starter sections into `content/` and never overwrites an existing file. Use it only when `content/` is empty or the user asks for a starter.
+- At most one root per kind. Precedence is fixed (`style < deck < brand < layout`), independent of flag order and of whether layers were applied in one call or separate calls.
+- Re-applying a kind replaces that kind's contribution; `--remove <kind>` removes an active layer (repeatable). User edits to keys or asset slots that no explicit layer overwrites in that call are preserved; stale layout shells and brand asset files no longer installed or referenced are removed. See `scripts/README.md` §Templates for the replay and cleanup contract.
+- `--with-skeleton` copies a deck's starter sections into `content/` and never overwrites an existing file: if any target already exists in `content/`, apply exits with `skeleton_conflict` (exit 2) **before writing any file** (no partial copies, CSS, tokens or `project.json` changes). Use it only when `content/` is empty.
 
 ## Step 3: Read what was installed
 

@@ -6,32 +6,35 @@
   border-bottom: 0;
   padding-top: var(--space-unit);
   padding-bottom: 0;
+  margin-top: calc(var(--space-unit) * 1.5);
   margin-bottom: var(--space-block);
 }
 .section-number,
 .section-kicker {
   font-family: var(--font-heading);
-  font-weight: 700;
+  font-weight: var(--heading-weight);
   letter-spacing: 0.14em;
   color: var(--color-accent);
   margin-bottom: calc(var(--space-unit) * 0.5);
 }
+.section-header:has(.section-number) .section-kicker { display: none; }
 h1.section-title {
-  font-weight: 700;
+  font-weight: var(--heading-weight);
   line-height: 1.2;
   letter-spacing: -0.01em;
   margin-bottom: var(--space-unit);
 }
 .section-subtitle {
+  font-family: var(--font-heading);
   font-size: var(--fs-h3);
-  font-weight: 700;
+  font-weight: var(--heading-weight);
   line-height: 1.45;
   color: var(--color-ink);
   max-width: 44em;
 }
 
 h2 {
-  border-bottom: 1pt solid var(--color-ink);
+  border-bottom: 1.5pt solid var(--color-ink);
   padding-bottom: calc(var(--space-unit) * 0.5);
   line-height: 1.25;
   margin-top: calc(var(--space-block) * 1.2);
@@ -47,8 +50,8 @@ table.table thead th {
   padding: 4.5pt 6pt;
 }
 table.table td { padding: 4pt 6pt; }
-table.table tbody td:first-child { font-weight: 700; }
-table.table tbody tr:last-child td { border-bottom: 2pt solid var(--color-ink); }
+table.table tbody td:first-child { font-family: var(--font-heading); font-weight: var(--heading-weight); }
+table.table tbody tr:last-child td { border-bottom: 1.5pt solid var(--color-ink); }
 
 /* Callouts: square and restrained */
 .callout {
@@ -58,7 +61,7 @@ table.table tbody tr:last-child td { border-bottom: 2pt solid var(--color-ink); 
 }
 .callout[data-kind="key"] {
   background: var(--color-surface-alt);
-  border-top: 2pt solid var(--color-accent);
+  border-top: 1.5pt solid var(--color-accent);
 }
 .callout-title { letter-spacing: 0.02em; }
 
@@ -70,8 +73,8 @@ table.table tbody tr:last-child td { border-bottom: 2pt solid var(--color-ink); 
   letter-spacing: -0.025em;
   color: var(--color-accent);
 }
-.kpi-label { color: var(--color-ink); font-weight: 700; }
-.kpi-delta { font-weight: 700; }
+.kpi-label { color: var(--color-ink); font-family: var(--font-heading); font-weight: var(--heading-weight); }
+.kpi-delta { font-family: var(--font-heading); font-weight: var(--heading-weight); }
 
 /* Pull quote: bold statement with a left accent rule */
 blockquote.pull {
@@ -80,12 +83,12 @@ blockquote.pull {
   border-left: 3pt solid var(--color-accent);
   padding: var(--space-unit) 0 var(--space-unit) var(--space-block);
   font-family: var(--font-heading);
-  font-weight: 700;
+  font-weight: var(--heading-weight);
   font-size: var(--fs-h3);
   line-height: 1.45;
   color: var(--color-ink);
 }
-blockquote.quote { border-left: 2pt solid var(--color-rule); }
+blockquote.quote { border-left: 1.5pt solid var(--color-rule); }
 
 figure.figure { text-align: left; }
 figure.figure figcaption { text-align: left; }
@@ -109,12 +112,13 @@ ol.steps > li::before {
 .cover-rule { width: 14mm; height: 2pt; background: var(--color-accent); margin-bottom: var(--space-block); }
 .section[data-role="cover"] .cover-title {
   font-size: var(--fs-cover);
-  font-weight: 700;
+  font-weight: var(--heading-weight);
   line-height: 1.16;
   letter-spacing: -0.015em;
-  max-width: 14em;
+  max-width: 12.5em;
+  text-wrap: pretty;
   margin-bottom: var(--space-block);
   color: var(--cover-ink);
 }
-.cover-subtitle { max-width: 28em; }
+.cover-subtitle { max-width: none; }
 .cover-meta { letter-spacing: 0.05em; }

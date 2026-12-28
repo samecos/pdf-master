@@ -103,6 +103,7 @@ Python 3.10+ 以及 [`skills/pdf-master/requirements.txt`](skills/pdf-master/req
 | [`skills/pdf-master/references/`](skills/pdf-master/references/) | 角色、内容契约、组件、模式、风格、图表 |
 | [`skills/pdf-master/scripts/README.md`](skills/pdf-master/scripts/README.md) | 每个工具、其参数与回执 |
 | [排版、配图、换图与交付实施交接书](docs/zh/visuals-and-delivery.md) | 已实现的页面设计、自动选图、人工换图和导出功能，含验收标准与整改清单 |
+| [排版、配图、换图与交付复验清单](docs/zh/visuals-and-delivery-recheck.md) | `0671e98` 的 ISSUE-10 至 ISSUE-21，含复现步骤、修复建议和验收条件 |
 | [`docs/`](docs/) | 定位、技术设计、能力映射、快速开始、常见问题、维护者规则 |
 | [`docs/zh/`](docs/zh/) | 中文同步文档 |
 
