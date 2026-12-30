@@ -11,6 +11,7 @@ description: Quick Mode (default for Generate PDF) — unified single-pass autho
 ## 1. Profile Boundary & Efficiency Discipline
 
 - **Unrestricted by default**: the user's stated constraints bind; everything left unstated starts unrestricted so you design directly without pausing (pause only on user interruption or an unresolved hard prerequisite). Decisions stay in active context — never create `design_spec.md`, `spec_lock.md` or `confirm/` artifacts.
+- **Style pairing is opt-in only** ([`style-pairing`](../stages/style-pairing.md)): never open a pairing workbench or ask parameter-pairing questions on an ordinary Quick request. Only a trigger in [`style-pairing`](../stages/style-pairing.md) §1 loads [`style-pairing`](../stages/style-pairing.md); in Quick Mode it writes no `confirm/` receipts, `design_spec.md` or `spec_lock.md` and adds no planning gate.
 - **Production defaults** (explicit user instructions always win): table of contents on, bookmark outline on, tagged PDF on, running header and footer on, page labels per the tokens, encryption off.
 - **Stay fast on workflow overhead, never skimp on document craft**:
   - Do **not** preload `plan-core.md`, `visual-review.md`, `template-designer.md` or `executor-figures.md` before the first section; load them only when triggered. Keep `shared-standards.md`, `components.md` and `executor.md` resident.
@@ -34,13 +35,14 @@ description: Quick Mode (default for Generate PDF) — unified single-pass autho
    ```
    When step 3 preflighted root(s), apply right after `init` (Step 2–3 of [`apply-template-workspace`](../stages/apply-template-workspace.md)), then read each installed workspace's `README.md` once and `theme/theme.json` before authoring sections.
    `import-sources` copies sources into `sources/` and converts them to Markdown; check each item's `status` and `skipped` reasons.
+   - **Explicit style pairing (only when a §1 trigger fires)**: if [`style-pairing`](../stages/style-pairing.md) §1 triggers, run its §§3–4 Quick path after `init` (and after step 3's preflighted `template_tool.py apply`) and before step 5 and §3 authoring. Follow its §4 layer-ordering rules (which govern `choice.style` installation vs non-`style` roots) and carry `content_plan` (cover / `role: toc` files, empty TOC body, no `pdfm:toc` directive) into §3 authoring, keeping unrestricted dimensions yours.
    - **One-off visual reference PDFs (style/layout inspiration, not content)**: never pass them to `import-sources`. Run
      ```bash
      python3 "${SKILL_DIR}/scripts/pdf_project.py" inspect-reference "<project_path>" <ref1.pdf> [ref2.pdf ...] --json
      ```
      Read each `summary.json` (page size, margins, fonts, dominant colours) and look at `preview/contact_sheet.png` on a vision host. Carry the geometry and rhythm into your design; never carry the reference's wording or numbers.
 5. **Pre-asset mental design & selective style absorption (think it through in active context — never write a spec or pause)**:
-   Before sourcing images or writing the first section, settle one coherent editorial and visual system:
+   Before sourcing images or writing the first section, settle one coherent editorial and visual system (when a style pairing was applied in step 4, its confirmed tokens, `content_plan` and applied style layer already bind those parts):
    - **Mode and style**: when a style workspace was installed above, its README, `style.css` and installed tokens govern appearance (do not re-theme it with a competing style leaf); choose only the communication mode leaf from `modes/_index.md`. In free design, read `modes/_index.md` and `visual-styles/_index.md`, choose one mode and **one lead visual style** (a complementary style, when useful, borrows local treatment only as defined in [`executor.md`](../../references/executor.md) §2.4) and read only those leaf files. Commit to a concrete identity: ground polarity, colour roles, type pairing, surface temperament, one recurring motif.
    - **Geometry**: page format and margins. Adjust `theme/theme.json` only when the material needs it (for example a wider text column for dense tables).
    - **Spine**: what the opening invites the reader to notice, what each chapter proves, what the ending resolves.

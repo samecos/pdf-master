@@ -7,11 +7,11 @@ may write it, and what it is regenerated from.
 
 | Artifact | Owner (writer) | Read by | Regenerated from |
 |---|---|---|---|
-| `project.json` | `pdf_project.py` (`init`, `meta`), `template_tool.py apply`, the agent (asset slots such as `assets.cover_image`) | every tool, the agent | — |
+| `project.json` | `pdf_project.py` (`init`, `meta`), `template_tool.py apply` (also invoked by `pairing_tool.py apply` for the `style` layer), the agent (asset slots such as `assets.cover_image`) | every tool, the agent | — |
 | `content/*.md`, `content/*.html`, `content/_partials/` | the Executor (agent) | build, checks | authored; never generated |
-| `theme/theme.json` | `template_tool.py apply` (token layers), the agent (direct edits) | build, post-process | authored or applied layers |
-| `theme/{style,deck,brand,layout}.css`, `theme/layout/*.html` | `template_tool.py apply` | build | the applied workspace |
-| `theme/overrides.css`, `theme/fonts/` | the agent | build | authored |
+| `theme/theme.json` | `template_tool.py apply` (token layers), `pairing_tool.py apply` (pairing token overrides via `tokens.save`, replayed after layer apply), the agent (direct edits) | build, post-process | authored or applied layers plus confirmed pairing overrides |
+| `theme/{style,deck,brand,layout}.css`, `theme/layout/*.html` | `template_tool.py apply` (including via `pairing_tool.py apply` for `style`) | build | the applied workspace |
+| `theme/overrides.css`, `theme/fonts/` | the agent; `pairing_tool.py apply` writes only the marked `pdfm:pairing` block of `theme/overrides.css` (user CSS outside markers preserved, file never deleted) | build | authored |
 | `theme/applied.json` | `template_tool.py apply` | `template_tool.py`, `pdf_project.py` (`theme-spec` and `compile-lock`, read-only) | — |
 | `assets/figures.json` | `figure_assets.py` (the only writer; never hand-edited) | builder, `figures`, `match-figures`, preview | validated replacements and the `proposed_binding` receipts of `match-figures` |
 | `assets/originals/**` | `figure_assets.py` (apply), `match-figures` (an approved selection) | builder, preview | validated replacement or candidate files; old originals stay until removed by hand |
@@ -35,6 +35,7 @@ may write it, and what it is regenerated from.
 | `build/delivery-staging/**` | `render_pdf.py --plan` / `--deliver` | delivery | transient: one verified draft and report per render digest, plus the staged batch; removed after commit or abort, never delivered |
 | `exports/batches/<stamp>-<pid>/` (outputs and `delivery.json`) | `render_pdf.py --plan` / `--deliver` | human, agent | verified staged drafts and their input revision; a new run creates a new unique batch and never overwrites |
 | `live_preview/annotations.jsonl`, `lock.json` | `preview_server.py`, `check_annotations.py`, `figure_assets.py` (marks an applied figure request) | agent, human, `figure_assets.py` | human input and preview figure requests |
+| `live_preview/pairing/lock.json`, `receipt.json`, `events.jsonl`, `previews/**` (this subdirectory only; never `live_preview/lock.json`) | `pairing_tool.py` (`events.jsonl` append-only; `receipt.json` written on browser confirm, never a Guided `confirm/` receipt) | the agent, Executor, recovery | human preview/confirm choices and isolated sandbox renders |
 
 ## 2. Ownership Invariants
 

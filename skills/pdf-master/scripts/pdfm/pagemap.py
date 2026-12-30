@@ -318,11 +318,11 @@ def chrome_ranges(
     ordered = [s for s in sections if s.get("id") in page_map and int(page_map[s["id"]]) >= 1]
     if not ordered:
         return []
-    doc_index = {s["id"]: i for i, s in enumerate(ordered)}
-    start_page = {s["id"]: int(page_map[s["id"]]) for s in ordered}
     blanks = {int(b) for b in blank_pages}
     by_id = {s["id"]: s for s in ordered}
-    starts_sorted = sorted({start_page[s["id"]] for s in ordered})
+    starts: dict[int, list[dict[str, Any]]] = {}
+    for section in ordered:
+        starts.setdefault(int(page_map[section["id"]]), []).append(section)
 
     pages_doc = None
     if pdf_path is not None:
@@ -331,21 +331,24 @@ def chrome_ranges(
         pages_doc = fitz.open(pdf_path)
 
     page_owners: list[tuple[int, dict[str, Any] | None]] = []
+    active = ordered[0]
     try:
         for number in range(1, page_count + 1):
             if number in blanks:
                 page_owners.append((number, None))
                 continue
-            previous_starts = [p for p in starts_sorted if p < number]
-            if previous_starts:
-                fallback_owner = next(s for s in reversed(ordered)
-                                      if start_page[s["id"]] in previous_starts)
-            elif number in starts_sorted:
-                fallback_owner = next(s for s in ordered if start_page[s["id"]] == number)
-            else:
-                fallback_owner = ordered[0]
+            # A forced break precludes carry-over even if PDF extraction grouped
+            # the title with a trailing chapter number. Only a leading break:none
+            # can share this page with the preceding section.
+            candidates_today = starts.get(number, [])
+            may_share = bool(candidates_today) and candidates_today[0].get("break") == "none"
+            fallback_owner = active
+            if candidates_today:
+                if not may_share:
+                    fallback_owner = candidates_today[0]
+                active = candidates_today[-1]
             rows: list[str] = []
-            if pages_doc is not None and number - 1 < pages_doc.page_count:
+            if may_share and pages_doc is not None and number - 1 < pages_doc.page_count:
                 raw_blocks: list[tuple[float, float, str]] = []
                 for block in pages_doc[number - 1].get_text("dict").get("blocks", []):
                     if block.get("type") != 0:
@@ -359,9 +362,7 @@ def chrome_ranges(
                 raw_blocks.sort(key=lambda item: (round(item[0], 1), round(item[1], 1)))
                 rows = [item[2] for item in raw_blocks]
 
-            present: list[str] = []
             if rows:
-                candidates_today = [s for s in ordered if start_page[s["id"]] == number]
                 anchors: dict[str, list[str]] = {}
                 for s in candidates_today:
                     key = normalize_text(str(s.get("title") or ""))
@@ -397,17 +398,12 @@ def chrome_ranges(
                                 break
                     owner_of_block.append(cur_sid)
                 first_sid = owner_of_block[0]
-                for sid in owner_of_block:
-                    if sid not in present:
-                        present.append(sid)
             else:
                 first_sid = fallback_owner["id"]
-                present = [first_sid]
-            present_sections = [by_id[sid] for sid in present]
-            if present_sections and all(s.get("chrome") == "none" for s in present_sections):
+            owner = by_id[first_sid]
+            if owner.get("chrome") == "none" and all(s.get("chrome") == "none" for s in candidates_today):
                 page_owners.append((number, None))
             else:
-                owner = by_id[first_sid]
                 if owner.get("chrome") == "none":
                     owner = {**owner, "chrome": "default"}
                 page_owners.append((number, owner))

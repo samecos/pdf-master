@@ -166,6 +166,11 @@ dl.defs dt { font-family: var(--font-heading); font-weight: var(--heading-weight
 dl.defs dd { margin: 0; color: var(--color-ink-muted); }
 
 .note, p.note { font-size: var(--fs-caption); color: var(--color-ink-muted); }
+/* Keep a closing note with the end of the prose it qualifies. */
+.section-body > p:not(.note, .source) + p.note:last-child {
+  break-before: avoid;
+  break-inside: avoid;
+}
 p.source { font-size: var(--fs-caption); color: var(--color-ink-muted); margin-top: calc(-1 * var(--space-unit)); break-before: avoid; break-inside: avoid; }
 figure.figure:has(+ p.source) { break-after: avoid; }
 

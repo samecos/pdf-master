@@ -3,7 +3,10 @@
 How Guided Mode confirmation happens and what it leaves behind. The default surface
 is **chat plus file receipts**: it works in every harness, survives interruption, and
 lets a later session rebuild the decision from files. pdf-master does not ship a
-browser confirmation page.
+browser confirmation page: the confirmation `surface` is `"chat"` or `"delegated"`.
+The optional style-pairing workbench ([`style-pairing`](../workflows/stages/style-pairing.md))
+is a pre-authoring parameter preview and selection surface, not a confirmation gate —
+its files under `live_preview/pairing/` never replace `confirm/*.json` below.
 
 ## 1. Surface Decision
 
@@ -17,7 +20,13 @@ delegated, keep it for the rest of the run.
 | No explicit instruction | Run both stages in chat. Stage 1 covers title, language, page format, delivery purpose, template mode and an optional `reference_doc`; Stage 2 collects only the constraints the user wants to set and leaves everything else unrestricted. |
 
 - **Silence confirms nothing.** If the user does not answer a blocking question, stop
-  at that gate.
+  at that gate. This includes a closed pairing window, a `pairing_tool.py wait` timeout
+  or an unclicked AUTO profile in a preview page.
+- **Workbench receipts and `PDFM1` codes pre-fill, never confirm.** A
+  `live_preview/pairing/receipt.json` entry or a validated `PDFM1` selection code
+  supplies candidate values only; summarize and confirm them in chat (or under explicit
+  delegation) before writing `confirm/stage1.json` / `confirm/stage2.json`. Field mapping
+  and apply timing are owned by [`style-pairing`](../workflows/stages/style-pairing.md) §5.
 - **Stage-1 chat presentation**: draft only facts already stated in the request or the
   sources (leave unstated prose blank), then present `free_design` vs `templates`
   (defaults follow [`routing.md`](../workflows/routing.md) §6: ordinary requests

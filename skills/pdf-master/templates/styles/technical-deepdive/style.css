@@ -140,5 +140,12 @@ ol.steps > li::before {
   margin-bottom: var(--space-block);
   color: var(--cover-ink);
 }
+/* Prefer punctuation breaks, with a character fallback for long unbroken titles.
+   Leave half a glyph of clearance when the page constrains a large title. */
+.section[data-role="cover"] .cover-title:where(:lang(zh)) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  max-width: min(12.5em, calc(100% - 0.5em));
+}
 .cover-subtitle { margin-left: calc(var(--space-unit) + 3.75pt); max-width: none; }
 .cover-meta { margin-left: calc(var(--space-unit) + 3.75pt); font-family: var(--font-mono); letter-spacing: 0.04em; }

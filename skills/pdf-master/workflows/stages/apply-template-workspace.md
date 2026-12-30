@@ -13,6 +13,7 @@ Selection of what to install is owned by [`routing.md`](../routing.md) §6.
 - **Guided Mode** after Stage 1 confirms at least one root, before Stage 2; or after Stage 2 confirms a built-in style preset id that Stage 1 did not install, before Gate 1 (per `routing.md` §6).
 - **Quick Mode** after `init` and before authoring sections, when the user supplies exact root(s) or explicitly names a built-in style preset id (resolved per `routing.md` §6).
 - **Always pass an exact absolute root** — `entry["root"]` from `template_tool.py list`, never a bare id or label as `<root>` (preset-id to root resolution also follows `routing.md` §6).
+- **With an adopted style pairing** — layer-apply/re-apply ordering with a confirmed/adopted pairing `choice` is owned by [`style-pairing`](./style-pairing.md) §4 ("Ordering rules with template layers"); follow that ordering instead of running a separate `--style` apply for a preset `pairing_tool.py apply` already installs.
 
 ## Step 1: Read-only preflight
 

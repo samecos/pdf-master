@@ -39,6 +39,11 @@ order, approval and validation. Write complete documents; never scaffold and pat
   Write `confirm/stage1.json` and `confirm/stage2.json`, separate restricted decisions
   from unrestricted dimensions, write **only** restricted sections into
   `design_spec.md`, and compile the lock.
+- **Style pairing receipts are candidate input, not confirmation** — when
+  [`style-pairing`](../workflows/stages/style-pairing.md) ran, its receipt or `PDFM1`
+  code never writes `confirm/*.json` and never auto-locks a field: only values the user
+  adopts and confirms in chat (or explicitly delegates) enter `restricted`, mapped per
+  that stage's §5. Merely previewed bundles stay Unrestricted.
 - **Defaults**: every open visual dimension, `page_count`, figure sources and
   `outline_mode` default to `unrestricted` (`Spec Refinement: false`) unless the user,
   a `reference_doc` or an installed template restricts them. Proactive defaults:

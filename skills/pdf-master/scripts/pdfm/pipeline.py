@@ -14,7 +14,7 @@ import platform
 import shutil
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from . import browser, builder, checks_dom, checks_pdf, checks_static, figure_measure, pagemap, postprocess, preview, tokens as tokens_module, vocabulary
 from .errors import EXIT_CHECK_FAILED, PdfmError, fail
@@ -226,11 +226,18 @@ def _page_count(pdf_path: Path) -> int:
         return doc.page_count
 
 
-def render_draft(project: Project, watermark: str | None = None) -> dict[str, Any]:
-    """Build, render until the page map and blank insertions stabilize, post-process and save the draft."""
+def render_draft(project: Project, watermark: str | None = None,
+                 render_fn: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Build, render until the page map and blank insertions stabilize, post-process and save the draft.
+
+    ``render_fn`` optionally supplies a caller-owned HTML-to-PDF renderer (same signature
+    and receipt shape as ``browser.render_pdf``) so long-lived callers can reuse one
+    browser page across probe and final passes; the default is ``browser.render_pdf``.
+    """
+    render_pdf = render_fn or browser.render_pdf
     manifest = builder.build(project, probe=True)
     map_pdf = project.build / "map.pdf"
-    browser.render_pdf(project.build / "document.map.html", map_pdf)
+    render_pdf(project.build / "document.map.html", map_pdf)
     names = pagemap.read_named_destinations(map_pdf)
     headings = manifest["headings"]
     missing = [h["id"] for h in headings if h["id"] not in names]
@@ -257,7 +264,7 @@ def render_draft(project: Project, watermark: str | None = None) -> dict[str, An
         for attempts in range(2, 6):
             manifest = builder.build(project, page_map=page_map, page_count=pages,
                                      probe=True, blank_before=blanks)
-            browser.render_pdf(project.build / "document.map.html", map_pdf)
+            render_pdf(project.build / "document.map.html", map_pdf)
             cur_names = pagemap.read_named_destinations(map_pdf)
             probe_page = cur_names.get("pdfm-probe")
             cur_starts = {h["id"]: int(cur_names[h["id"]]) for h in headings if h["id"] in cur_names}
@@ -267,7 +274,7 @@ def render_draft(project: Project, watermark: str | None = None) -> dict[str, An
             drifted = {k: v for k, v in cur_starts.items() if k in page_map and v != page_map[k]}
             if probe_page and not drifted and new_pages == pages and next_blanks == blanks:
                 manifest = builder.build(project, page_map=page_map, page_count=pages, blank_before=blanks)
-                first = browser.render_pdf(project.document_html, raw)
+                first = render_pdf(project.document_html, raw)
                 raw_pages = _page_count(raw)
                 raw_names = pagemap.read_named_destinations(raw)
                 raw_drift = {k: v for k, v in raw_names.items() if k in page_map and v != page_map[k]}
@@ -298,7 +305,7 @@ def render_draft(project: Project, watermark: str | None = None) -> dict[str, An
     else:
         for attempts in range(2, 6):
             manifest = builder.build(project, page_map=page_map, page_count=pages)
-            first = browser.render_pdf(project.document_html, raw)
+            first = render_pdf(project.document_html, raw)
             final_names = pagemap.read_named_destinations(raw)
             new_pages = _page_count(raw)
             drifted = {k: v for k, v in final_names.items() if k in page_map and v != page_map[k]}

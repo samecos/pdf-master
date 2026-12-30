@@ -16,6 +16,7 @@ links to it or points to it. Update this table in the same change that moves a r
 | Tool contracts | [`scripts/README.md`](../../skills/pdf-master/scripts/README.md) | Commands, flags, receipts, exit codes, environment variables; `--help` and the code confirm details |
 | Failure recovery | [`workflows/governance/failure-recovery.md`](../../skills/pdf-master/workflows/governance/failure-recovery.md) | Recovery matrix, stop/continue rules, resume map |
 | Artifact ownership | [`references/artifact-ownership.md`](../../skills/pdf-master/references/artifact-ownership.md) | Who writes each project file, what regenerates it, ownership invariants |
+| Style pairing | [`workflows/stages/style-pairing.md`](../../skills/pdf-master/workflows/stages/style-pairing.md) | Explicit style-parameter pairing triggers, Quick opt-in vs Guided Stage 1/2 pre-fill boundary, AUTO bundles vs Unrestricted, L1/L2/L3 surface fallback ladder and 4-question packing, apply/layer ordering and `content_plan` execution, Guided field mapping and apply timing. CLI flags/receipts/HTTP guards belong to `scripts/README.md`, preset-id root resolution to `routing.md` §6, confirmation gate surfaces to `confirm-surface.md` |
 
 Related: [`ownership.md`](ownership.md) explains how to choose or change an owner;
 [`prompt-layers.md`](prompt-layers.md) decides whether a rule belongs in a prompt or

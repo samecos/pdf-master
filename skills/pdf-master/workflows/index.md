@@ -21,6 +21,7 @@ Maintainer-only inventory for adding, moving or removing workflow documents. Run
 | `image-to-pdf` | Reconstruction profile | [`profiles/image-to-pdf.md`](./profiles/image-to-pdf.md) | Generate PDF, Quick Mode, vision host |
 | `edit-native-pdf` | Source-preserving profile | [`profiles/edit-native-pdf.md`](./profiles/edit-native-pdf.md) | Existing PDF, isolated workspace, `rebuilt=0` |
 | `apply-template-workspace` | Template-input stage | [`stages/apply-template-workspace.md`](./stages/apply-template-workspace.md) | When an exact root is supplied or confirmed, or a named built-in style preset is resolved per [`routing.md`](./routing.md) §6 |
+| `style-pairing` | Style selection stage | [`stages/style-pairing.md`](./stages/style-pairing.md) | Explicit style-parameter pairing/preview request (Quick opt-in before authoring, or Guided Stage 1/2 pre-fill); live workbench or offline/code/chat fallback |
 | `topic-research` | Research stage | [`stages/topic-research.md`](./stages/topic-research.md) | Intake, gaps only |
 | `refine-spec` | Planning stage | [`stages/refine-spec.md`](./stages/refine-spec.md) | Guided Mode, after Gate 1, before the lock |
 | `resume-execute` | Control stage | [`stages/resume-execute.md`](./stages/resume-execute.md) | Guided Mode Step 6 resume |

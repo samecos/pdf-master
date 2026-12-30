@@ -36,12 +36,14 @@ reorders or redacts pages, select [`edit-native-pdf`](./profiles/edit-native-pdf
 Any requested confirmation stays inside that profile, never Guided Mode. Otherwise
 Image to PDF always uses Quick Mode, and explicit planning, confirmation or review
 overrides Quick Mode even for "generate quickly, but let me review the outline
-first". Load only the selected runtime.
+first". Load only the selected runtime. A trigger in
+[`style-pairing`](./stages/style-pairing.md) §1 loads that supporting stage inside the
+already-selected runtime — it does not by itself switch Quick Mode to Guided Mode.
 
 | Condition | Behaviour |
 |---|---|
 | Ordinary sources, a topic alone, fixed constraints ("use a dark blue business style"), one-off visual reference PDFs plus new content, or a compatible exact template root | **Quick Mode (default)** — load [`quick-generate.md`](./profiles/quick-generate.md) directly at any length. Author in one pass without confirmation, spec or lock. Unspecified choices stay unrestricted. |
-| Explicit planning or confirmation, a constraint board, outline review, `spec_review`, cross-session `split`, `live-preview`, `visual-review`, or interactive template selection | **Guided Mode** — load [`generate-pdf.md`](./generate-pdf.md): Stage 1 contract and template choice, Stage 2 constraint board (every open dimension defaults to Unrestricted), a single-source `design_spec.md`, deterministic `compile-lock`, then the same lean authoring and `quick-verify`. |
+| Explicit planning or confirmation, a constraint board, outline review, `spec_review`, cross-session `split`, `live-preview`, `visual-review`, or interactive template workspace selection | **Guided Mode** — load [`generate-pdf.md`](./generate-pdf.md): Stage 1 contract and template choice, Stage 2 constraint board (every open dimension defaults to Unrestricted), a single-source `design_spec.md`, deterministic `compile-lock`, then the same lean authoring and `quick-verify`. |
 | An existing PDF whose wording, order and coverage must stay 1:1 while layout and styling are redone | [`beautify-pdf`](./profiles/beautify-pdf.md) — Quick Mode with a fidelity inventory. |
 | One or more page images or scans to reconstruct as a native PDF with real text | [`image-to-pdf`](./profiles/image-to-pdf.md) — Quick Mode, vision host required. |
 | An existing PDF whose visible pages must stay intact | [`edit-native-pdf`](./profiles/edit-native-pdf.md) — isolated source-preserving workspace, never re-renders content. |
@@ -52,6 +54,7 @@ Supporting stages load only when their trigger fires:
 |---|---|
 | A topic alone or critical factual gaps | [`topic-research`](./stages/topic-research.md) before intake completes |
 | An exact template root is supplied or selected, or a built-in style preset id is explicitly named (§6) | [`apply-template-workspace`](./stages/apply-template-workspace.md) |
+| Any trigger in [`style-pairing`](./stages/style-pairing.md) §1 fires | [`style-pairing`](./stages/style-pairing.md) |
 | Guided Mode, after the Design Spec gate | [`refine-spec`](./stages/refine-spec.md) when `Spec Refinement: true` |
 | Guided Mode, resuming an interrupted run | [`resume-execute`](./stages/resume-execute.md) |
 | Data charts or generated figures exist | [`verify-figures`](./stages/verify-figures.md) before `quick-verify` |
@@ -153,3 +156,8 @@ classify what the user said about visual style into exactly one of three cases:
   needs numeral chapter numbers (`"第1章"` formatting is not a token value).
 - **Mode is not a template** — communication `mode` ids (`modes/_index.md`) only select
   prose leaves and never resolve to a template workspace.
+- **Style-parameter pairing** — triggers, exclusions and apply timing are owned by
+  [`style-pairing`](./stages/style-pairing.md) §§1, 4–5. Its `style` choice accepts
+  `"current"` or a built-in preset `id` resolved to `entry["root"]` through the
+  index-only rule above (`template_tool.py list --kind style --json`); never pass a
+  bare preset id as a workspace root.
